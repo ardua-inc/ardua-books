@@ -4,6 +4,9 @@ All notable changes to Ardua Books are recorded here. The canonical version
 number lives in `ardua_books/ardua_books/settings.py` (`VERSION`) and is
 surfaced by the `/about/` page.
 
+## [3.3.8] - 2026-12-07
+- Import duplicate check now ignores all whitespace in descriptions, so a bank deleting a space (Amex's "Q4XXVP G.CO/HELPPAY#" -> "Q4XXVPG.CO/HELPPAY#") no longer makes an already-imported charge look new. Stored descriptions are unchanged; repeated charges in one file are still all imported.
+
 ## [3.3.7] - 2026-11-25
 - Add a real favicon (green open book), replacing the 0-byte `static/favicon.ico` placeholder; `/favicon.ico` now answers at the root and every page links the icons.
 
