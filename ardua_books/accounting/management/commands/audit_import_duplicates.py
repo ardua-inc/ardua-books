@@ -92,7 +92,7 @@ class Command(BaseCommand):
 
         if list_all:
             keys = sorted(set(file_counts) | set(db_counts))
-            self._table("Every key", keys, file_counts, db_counts)
+            self._table("Every key", keys, plan)
 
         short = plan.short_keys
         if short:
@@ -107,7 +107,7 @@ class Command(BaseCommand):
                 f"  {sum(collapsed.values())} where some but not all copies are present "
                 f"(repeats collapsed by imports before 3.3.3)\n"
                 f"  {sum(absent.values())} where no copy is present (never imported)",
-                sorted(short), file_counts, db_counts,
+                sorted(short), plan,
             )
         else:
             out("Short in Ardua Books: none.")
@@ -118,7 +118,7 @@ class Command(BaseCommand):
                 f"In Ardua Books but not in the file: {sum(extra.values())} "
                 f"transaction(s) under {len(extra)} key(s). A re-import leaves "
                 f"these alone; they may be manual entries or a different export.",
-                sorted(extra), file_counts, db_counts,
+                sorted(extra), plan,
             )
         else:
             out("In Ardua Books but not in the file: none.")
@@ -130,13 +130,14 @@ class Command(BaseCommand):
         )
         out(self.style.SUCCESS("Read-only audit: no changes were made."))
 
-    def _table(self, title, keys, file_counts, db_counts):
+    def _table(self, title, keys, plan):
         out = self.stdout.write
         out(title)
         out(f"  {'date':<10}  {'amount':>12}  {'file':>4}  {'db':>4}  {'diff':>5}  description")
-        for date_, description, amount in keys:
-            key = (date_, description, amount)
-            in_file, in_db = file_counts[key], db_counts[key]
+        for key in keys:
+            date_, _, amount = key
+            description = plan.labels[key]
+            in_file, in_db = plan.file_counts[key], plan.db_counts[key]
             out(
                 f"  {date_.isoformat():<10}  {amount:>12}  {in_file:>4}  {in_db:>4}  "
                 f"{in_file - in_db:>+5}  {description}"

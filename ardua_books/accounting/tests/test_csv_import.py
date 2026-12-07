@@ -201,6 +201,66 @@ class TestDuplicateHandling:
             "Imported 1 new transaction(s) (1 duplicate(s) skipped)."
         ]
 
+    def test_description_with_a_space_removed_is_not_a_new_transaction(
+        self, logged_in, amex, offset_account
+    ):
+        # Amex's 2026-12-07 export deleted the space before "G.CO".
+        BankTransactionService.post_transaction(
+            bank_account=amex,
+            date=date(2026, 4, 13),
+            description="GOOGLE *FIBER Q4XXVP G.CO/HELPPAY#      CA",
+            amount=Decimal("-116.95"),
+            offset_account=offset_account,
+        )
+
+        response = upload(
+            logged_in, amex, offset_account,
+            amex_csv(("04/13/2026", "GOOGLE *FIBER Q4XXVPG.CO/HELPPAY#       CA", "116.95")),
+        )
+
+        assert stored(amex) == [
+            (date(2026, 4, 13), "GOOGLE *FIBER Q4XXVP G.CO/HELPPAY#      CA", Decimal("-116.95")),
+        ]
+        assert message_texts(response) == [
+            "Imported 0 new transaction(s) (1 duplicate(s) skipped)."
+        ]
+
+    def test_space_removed_still_counts_as_a_multiset(self, logged_in, amex, offset_account):
+        BankTransactionService.post_transaction(
+            bank_account=amex,
+            date=date(2026, 4, 13),
+            description="GOOGLE *FIBER Q4XXVP G.CO/HELPPAY#      CA",
+            amount=Decimal("-116.95"),
+            offset_account=offset_account,
+        )
+        row = ("04/13/2026", "GOOGLE *FIBER Q4XXVPG.CO/HELPPAY#       CA", "116.95")
+
+        response = upload(logged_in, amex, offset_account, amex_csv(row, row))
+
+        assert BankTransaction.objects.filter(bank_account=amex).count() == 2
+        assert message_texts(response) == [
+            "Imported 1 new transaction(s) (1 duplicate(s) skipped)."
+        ]
+
+    def test_descriptions_differing_by_a_character_are_different_transactions(
+        self, logged_in, amex, offset_account
+    ):
+        BankTransactionService.post_transaction(
+            bank_account=amex,
+            date=date(2026, 4, 13),
+            description="GOOGLE *FIBER Q4XXVP G.CO/HELPPAY#      CA",
+            amount=Decimal("-116.95"),
+            offset_account=offset_account,
+        )
+
+        response = upload(
+            logged_in, amex, offset_account,
+            amex_csv(("04/13/2026", "GOOGLE *FIBER Q4XXVQ G.CO/HELPPAY#      CA", "116.95")),
+        )
+
+        assert BankTransaction.objects.filter(bank_account=amex).count() == 2
+        assert message_texts(response) == ["Imported 1 transaction(s)."]
+
     def test_blank_header_and_empty_date_rows_are_skipped(self, logged_in, amex, offset_account):
         content = "\n".join([
             AMEX_HEADER,

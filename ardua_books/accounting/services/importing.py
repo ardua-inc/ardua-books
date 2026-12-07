@@ -72,14 +72,20 @@ class ParsedRow:
 
 def match_description(description):
     """
-    A description as the duplicate check compares it: whitespace runs collapsed
-    to a single space. The stored description keeps the bank's spacing.
+    A description as the duplicate check compares it: all whitespace removed.
+    The stored description keeps the bank's text exactly. This is the single
+    place the comparison is defined (ParsedRow.key and existing_counts use it).
 
-    Banks re-pad descriptions between exports. Amex's 2026 export changed
-    "AMAZON MARKEPLACE NA PA" to "AMAZON MARKEPLACE NA  PA" for transactions
-    already imported; compared exactly, a re-import would book them again.
+    Banks change the spacing of descriptions between exports, in two ways:
+    - re-padding: Amex's 2026 export changed "AMAZON MARKEPLACE NA PA" to
+      "AMAZON MARKEPLACE NA  PA" for transactions already imported;
+    - removed spaces: Amex's 2026-12-07 export changed
+      "GOOGLE *FIBER Q4XXVP G.CO/HELPPAY#      CA" to
+      "GOOGLE *FIBER Q4XXVPG.CO/HELPPAY#       CA".
+    Compared exactly, a re-import would book either again. Case and every
+    non-whitespace character still matter.
     """
-    return " ".join(description.split())
+    return "".join(description.split())
 
 
 def parse_amount(raw):
@@ -201,6 +207,7 @@ class ImportPlan:
     file_counts: Counter  # key -> occurrences in the file
     db_counts: Counter  # key -> existing transactions in the account
     to_insert: list  # the rows to create, in file order
+    labels: dict  # key -> a description as a bank wrote it, for display
 
     @property
     def duplicate_count(self):
@@ -216,8 +223,11 @@ class ImportPlan:
         }
 
 
-def existing_counts(bank_account, rows):
-    """Count existing transactions per key, over the file's date range."""
+def existing_counts(bank_account, rows, labels=None):
+    """
+    Count existing transactions per key, over the file's date range. If given,
+    `labels` gains a readable description for each key not already in it.
+    """
     if not rows:
         return Counter()
 
@@ -240,6 +250,8 @@ def existing_counts(bank_account, rows):
             item["amount"].quantize(CENT),
         )
         counts[key] += item["n"]
+        if labels is not None:
+            labels.setdefault(key, item["description"])
     return counts
 
 
@@ -256,7 +268,11 @@ def plan_import(bank_account, rows):
     inserted does not matter; file order is kept.
     """
     file_counts = Counter(row.key for row in rows)
-    db_counts = existing_counts(bank_account, rows)
+    # The key has its whitespace removed, so keep a spelling to show people.
+    labels = {}
+    for row in rows:
+        labels.setdefault(row.key, row.description)
+    db_counts = existing_counts(bank_account, rows, labels)
     remaining = {
         key: max(count - db_counts[key], 0) for key, count in file_counts.items()
     }
@@ -268,7 +284,11 @@ def plan_import(bank_account, rows):
             to_insert.append(row)
 
     return ImportPlan(
-        rows=rows, file_counts=file_counts, db_counts=db_counts, to_insert=to_insert
+        rows=rows,
+        file_counts=file_counts,
+        db_counts=db_counts,
+        to_insert=to_insert,
+        labels=labels,
     )
 
 
