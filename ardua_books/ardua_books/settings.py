@@ -55,7 +55,7 @@ DEBUG = _env_flag("DJANGO_DEBUG", False)
 # VERSION: Manually updated semantic version (update when releasing)
 # APP_VERSION: Git commit SHA (auto-set during Docker build)
 # APP_COMMIT_DATE: Git commit timestamp (auto-set during Docker build)
-VERSION = "3.3.10"
+VERSION = "3.3.11"
 APP_VERSION = os.getenv("APP_VERSION", "dev")
 APP_COMMIT_DATE = os.getenv("APP_COMMIT_DATE", "")
 
@@ -68,6 +68,31 @@ else:
     CSRF_TRUSTED_ORIGINS = []
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# --- Transport hardening (manage.py check --deploy) ---------------------------
+# Production is reached two ways (see ardua_books/middleware.py): HTTPS via the
+# nginx proxy on sideshowbob for books.ardua.com, and plain HTTP straight to
+# gunicorn on books.ardua.lan:8000 from the LAN. Each setting below is chosen
+# so that it hardens the first without locking users out of the second.
+#
+# SECURE_SSL_REDIRECT stays off: the proxy already answers port 80 for
+# books.ardua.com with a 301 to HTTPS, and on the LAN path Django would redirect
+# to https://books.ardua.lan:8000, which does not speak TLS.
+#
+# HSTS: Django sends the header only on secure requests (the proxied public
+# name), and browsers ignore it over plain HTTP, so the LAN path is unaffected.
+# No includeSubDomains or preload: other ardua.com names are not all HTTPS.
+# Kept short to begin with; raise DJANGO_SECURE_HSTS_SECONDS once it has run
+# cleanly (a browser that has seen it cannot click through a certificate error
+# on books.ardua.com until it expires).
+SECURE_HSTS_SECONDS = int(os.getenv("DJANGO_SECURE_HSTS_SECONDS", "86400"))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+SECURE_HSTS_PRELOAD = False
+
+# SESSION_COOKIE_SECURE / CSRF_COOKIE_SECURE stay off: set, they would stop
+# LAN users on http://books.ardua.lan:8000 from staying logged in.
+# SecureCookiesOverHttpsMiddleware marks every cookie set over HTTPS Secure
+# instead, which covers every cookie of the public name.
 
 
 # Application definition
@@ -91,6 +116,9 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    # Before (above) the session, CSRF and messages middleware so it sees the
+    # cookies they set on the way out.
+    'ardua_books.middleware.SecureCookiesOverHttpsMiddleware',
     "whitenoise.middleware.WhiteNoiseMiddleware",
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -270,19 +298,26 @@ SITE_ID = 1
 # This ensures allauth builds https:// callback URLs for OAuth.
 ACCOUNT_DEFAULT_HTTP_PROTOCOL = os.getenv('ACCOUNT_DEFAULT_HTTP_PROTOCOL', 'https')
 
-# Log in by email rather than username.
-# ACCOUNT_LOGIN_METHODS is the modern (allauth >= 64.1) spelling;
-# ACCOUNT_AUTHENTICATION_METHOD is the pre-64.1 spelling and is still what the
-# pinned 0.61.1 reads. Both are set so this behaves identically before and
-# after the allauth upgrade -- LOGIN_METHODS wins wherever it is understood.
-#
-# On 65.x this makes `manage.py check` emit a deprecation notice for
-# ACCOUNT_AUTHENTICATION_METHOD. That is expected and cosmetic; dropping the
-# line instead would silently revert production (still on 0.61.1) to
-# username-based login. Remove it as part of the allauth upgrade.
+# Client IP for allauth's rate limits. Since 65.14.2 allauth ignores
+# X-Forwarded-For unless told how many proxies to trust, and would key every
+# public user's limits on the proxy's address. There is exactly one: nginx on
+# sideshowbob, which overwrites X-Forwarded-For with the real client address
+# (it does not append). Requests on the LAN path carry no X-Forwarded-For and
+# fall back to REMOTE_ADDR.
+ALLAUTH_TRUSTED_PROXY_COUNT = 1
+
+# Log in by email rather than username (allauth's own login form and
+# backend). Django's ModelBackend, listed first above, still accepts a
+# username on /accounts/login/ and in the admin.
 ACCOUNT_LOGIN_METHODS = {'email'}
-ACCOUNT_AUTHENTICATION_METHOD = 'email'
-ACCOUNT_EMAIL_REQUIRED = True
+
+# Fields of allauth's signup form, '*' marking required ones. Signup is closed
+# (ACCOUNT_ADAPTER below), so this only keeps allauth's configuration checks
+# consistent with LOGIN_METHODS. It is the exact 65.x equivalent of the
+# deprecated ACCOUNT_EMAIL_REQUIRED = True with the default
+# ACCOUNT_USERNAME_REQUIRED = True and password entered twice, as allauth's
+# own deprecation check spells it.
+ACCOUNT_SIGNUP_FIELDS = ['email*', 'username*', 'password1*', 'password2*']
 
 # Accounts are provisioned by an administrator; there is no self-service
 # registration. Enforced by the adapter below -- allauth has no

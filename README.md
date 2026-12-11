@@ -454,6 +454,7 @@ DJANGO_SECRET_KEY=your-secure-secret-key
 DJANGO_DEBUG=False          # default; never set this to True in production
 DJANGO_ALLOWED_HOSTS=your-domain.com
 DJANGO_CSRF_TRUSTED_ORIGINS=https://your-domain.com
+DJANGO_SECURE_HSTS_SECONDS=86400   # optional; default 1 day, see "Transport security"
 
 POSTGRES_DB=ardua_books
 POSTGRES_USER=ardua
@@ -548,9 +549,35 @@ docker compose exec web python manage.py migrate_data import --input /app/data_e
 - The import handles foreign key dependencies automatically by importing in the correct order
 - If you need to re-migrate, use `clear_transactions` in production first to avoid duplicates
 
+### Transport Security (3.3.11)
+
+Production is reached two ways, and the `check --deploy` hardening is fitted
+to both:
+
+- **https://books.ardua.com**: nginx on sideshowbob (infrastructure repo,
+  `files/sideshowbob/nginx/books.ardua.com`) terminates TLS, answers port 80
+  with a 301 to HTTPS, and proxies to gunicorn on `books.ardua.lan:8000`,
+  setting `X-Forwarded-Proto` and overwriting `X-Forwarded-For` with the client
+  address. That is one proxy hop.
+- **http://books.ardua.lan:8000**: plain HTTP straight to gunicorn from the
+  LAN (accepted risk; backlog item "serve HTTPS directly on :8000").
+
+| Setting | Value | Why |
+|---|---|---|
+| `SECURE_SSL_REDIRECT` | off | The proxy already redirects port 80. On the LAN path Django would redirect to `https://books.ardua.lan:8000`, which does not speak TLS |
+| `SECURE_HSTS_SECONDS` | 86400 (`DJANGO_SECURE_HSTS_SECONDS`) | Sent only on secure requests, so only the public name gets it; no `includeSubDomains`/`preload`. Raise it once it has run cleanly |
+| `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE` | off | Set, LAN users on plain HTTP could not stay logged in. `SecureCookiesOverHttpsMiddleware` marks every cookie set over HTTPS `Secure` instead, which covers every cookie of the public name |
+| `ALLAUTH_TRUSTED_PROXY_COUNT` | 1 | allauth (65.14.2+) ignores `X-Forwarded-For` unless told how many proxies to trust; without it every public user's rate limits share the proxy's address |
+
+`check --deploy` therefore still lists W008, W012 and W016. They are
+deliberate until the LAN path is HTTPS too; then turn on the two cookie
+settings and drop the middleware. If the proxy changes (another hop, a CDN),
+revisit `ALLAUTH_TRUSTED_PROXY_COUNT`.
+
 ### NGINX
 
-The `deploy/nginx.conf` provides a reverse proxy configuration. For production:
+`deploy/nginx.conf` is a generic example and is not what production runs; the
+live proxy is described under "Transport Security" above. For a new deployment:
 - Configure TLS with Let's Encrypt/Certbot
 - Serve static files from the Docker volume
 - Proxy application traffic to Gunicorn

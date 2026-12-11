@@ -32,7 +32,7 @@ python-dotenv
 # The [socialaccount] extra is required: from allauth 65.x onward, requests /
 # oauthlib / pyjwt moved out of the base install and behind this extra, so a
 # bare "django-allauth" would break the Google SSO flow at runtime.
-django-allauth[socialaccount]==0.61.1
+django-allauth[socialaccount]==65.23.1
 
 # --- PDF and image rendering (invoices, receipts) ---
 weasyprint==66.0

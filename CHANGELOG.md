@@ -4,6 +4,11 @@ All notable changes to Ardua Books are recorded here. The canonical version
 number lives in `ardua_books/ardua_books/settings.py` (`VERSION`) and is
 surfaced by the `/about/` page.
 
+## [3.3.11] - 2026-12-11
+- Upgrade django-allauth 0.61.1 -> 65.23.1 (security fixes across two years of releases). The pre-64.1 `ACCOUNT_AUTHENTICATION_METHOD` line is gone; `ACCOUNT_EMAIL_REQUIRED` is replaced by its exact equivalent, `ACCOUNT_SIGNUP_FIELDS`. New allauth migrations account 0006-0009 run on deploy (production's `account_emailaddress` is empty and no user email has upper case, so they change no data). `allauth.exceptions` import moved to `allauth.core.exceptions`.
+- `ALLAUTH_TRUSTED_PROXY_COUNT = 1`, matching the single nginx hop, so allauth's rate limits key on the real client rather than the proxy.
+- Transport hardening fitted to both ways in (HTTPS via the proxy, plain HTTP on the LAN at :8000): HSTS (1 day, public name only), cookies set over HTTPS marked Secure per request. No Django-level SSL redirect and no global secure-cookie flags, which would lock out the LAN path.
+
 ## [3.3.10] - 2026-12-11
 - Editing an expense linked to a bank transaction now keeps the transaction's journal entry in step, in the same database transaction: a category change moves the debit (or a refund's credit) to the new GL account, a description change follows, and a date change leaves the entry on the bank date. An amount that no longer mirrors the transaction is refused with a form error (the bank is authoritative; unmatch first). Changing a category's GL account rebuilds every posted expense in it; a category with posted expenses cannot lose its account. Linking now refuses an expense whose amount does not mirror the transaction, or one already linked to another transaction (the batch matcher only filtered its choices).
 - New read-only `check_expense_entries` command lists journal entries out of step with their expense. Production: 973 linked transactions and 12 funded expenses checked, 0 out of step.
