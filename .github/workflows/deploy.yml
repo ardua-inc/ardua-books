@@ -4,9 +4,78 @@ on:
   push:
     branches:
       - main
+  # Pull requests run the test job only; build and deploy are guarded below.
+  pull_request:
+    branches:
+      - main
 
 jobs:
+  # The test suite gates everything that touches production: `build` needs
+  # `test`, and `deploy` needs `build`. A job whose `needs` failed is skipped
+  # (GitHub prepends an implicit success() to any `if:` that does not call a
+  # status function), so a failing test means no image is pushed and nothing
+  # is deployed. Do not add always()/failure() to the build or deploy `if:`.
+  test:
+    runs-on: ubuntu-latest
+
+    # Match production: python:3.11-slim (Dockerfile) on postgres:15
+    # (docker-compose.yml). SQLite hides constraint and sequence behaviour
+    # that Postgres enforces, so CI runs on the production engine.
+    services:
+      db:
+        image: postgres:15
+        env:
+          POSTGRES_USER: ardua_ci
+          POSTGRES_PASSWORD: ardua_ci
+          POSTGRES_DB: ardua_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      POSTGRES_DB: ardua_ci
+      POSTGRES_USER: ardua_ci
+      POSTGRES_PASSWORD: ardua_ci
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+
+    defaults:
+      run:
+        working-directory: ardua_books
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: ardua_books/requirements.txt
+
+      # WeasyPrint's native libraries (same set the Dockerfile installs);
+      # without them every view that imports the PDF renderer fails to load.
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 libpangocairo-1.0-0 libcairo2 libgdk-pixbuf-2.0-0
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Check for missing migrations
+        run: python manage.py makemigrations --check --dry-run
+
+      - name: Run tests
+        run: pytest
+
   build:
+    needs: test
+    # Never build or push an image from a pull request.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
     steps:
@@ -39,6 +108,10 @@ jobs:
 
   deploy:
       needs: build
+      # Redundant with build's guard (deploy is skipped whenever build is),
+      # kept so a later edit to build cannot expose the self-hosted runner and
+      # its secrets to pull_request runs.
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
       runs-on: [self-hosted]
 
       steps:

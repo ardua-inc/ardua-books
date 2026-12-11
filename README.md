@@ -588,6 +588,23 @@ pytest billing/tests/test_models.py
 python manage.py test
 ```
 
+On macOS, WeasyPrint needs Homebrew's `pango`; if tests fail with
+`cannot load library 'libgobject-2.0-0'`, run them with
+`DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib pytest`.
+
+### CI gate
+
+`.github/workflows/deploy.yml` runs a `test` job (Python 3.11 and Postgres 15,
+matching production) on every pull request to `main` and every push to `main`:
+`makemigrations --check`, then the full pytest suite. The `build` job `needs`
+`test`, and `deploy` `needs` `build`, so a failing test or a missing migration
+means no image is pushed and nothing is deployed. Pull requests run the test
+job only; build and deploy run only on pushes to `main`.
+
+To run the suite against Postgres locally, set `POSTGRES_DB`,
+`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST` and `POSTGRES_PORT`
+for a throwaway database; settings switch engines when the first three are set.
+
 ---
 
 ## Future Roadmap

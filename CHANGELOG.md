@@ -4,6 +4,10 @@ All notable changes to Ardua Books are recorded here. The canonical version
 number lives in `ardua_books/ardua_books/settings.py` (`VERSION`) and is
 surfaced by the `/about/` page.
 
+## [3.3.9] - 2026-12-11
+- CI now runs the full test suite (Python 3.11, Postgres 15) and `makemigrations --check` before building; a failing test stops the image push and the production deploy. Pull requests to `main` run the tests too, without building or deploying.
+- Viewer (read-only) users can no longer send mutating requests to the transaction rule list; all four rule views now carry the read-only guard, with tests.
+
 ## [3.3.8] - 2026-12-07
 - Import duplicate check now ignores all whitespace in descriptions, so a bank deleting a space (Amex's "Q4XXVP G.CO/HELPPAY#" -> "Q4XXVPG.CO/HELPPAY#") no longer makes an already-imported charge look new. Stored descriptions are unchanged; repeated charges in one file are still all imported.
 
