@@ -600,9 +600,9 @@ Client (1) ─────────────── (*) TimeEntry
 
 ### 8.5 Transport Security
 
-- Production deployment requires HTTPS
+- Production deployment requires HTTPS (TLS terminated at the sideshowbob nginx proxy; see README "Transport Security")
 - CSRF_TRUSTED_ORIGINS configured for domain
-- Secure cookie flags in production
+- Cookies set over HTTPS are marked Secure (per request, so the plain-HTTP LAN path on :8000 keeps working); HSTS on secure responses; no Django-level SSL redirect (the proxy redirects)
 
 ---
 
