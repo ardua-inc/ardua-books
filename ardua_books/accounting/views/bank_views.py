@@ -31,14 +31,16 @@ from accounting.forms import (
     TransactionRuleForm,
 )
 from accounting.models import (
-    ChartOfAccount,
-    AccountType,
     BankAccount,
     BankTransaction,
     BankImportProfile,
     TransactionRule,
 )
-from accounting.services.banking import BankAccountService, BankTransactionService
+from accounting.services.banking import (
+    BankAccountService,
+    BankTransactionService,
+    offset_accounts_for_amount,
+)
 from accounting.services.importing import (
     CSVImportError,
     decode_csv,
@@ -89,7 +91,7 @@ class BankTransactionCreateView(LoginRequiredMixin, ReadOnlyUserMixin, FormView)
 
             form.cleaned_data = {}
             form.cleaned_data["amount"] = amt
-            form.filter_accounts(bank_account=self.bank_account)
+            form.filter_accounts()
 
         return form
 
@@ -135,42 +137,13 @@ class OffsetAccountFilterView(LoginRequiredMixin, View):
     """AJAX view to filter offset accounts based on transaction amount."""
 
     def get(self, request, *args, **kwargs):
-        amount_raw = request.GET.get("amount")
-        bank_account_id = request.GET.get("bank_account")
-
-        qs = ChartOfAccount.objects.none()
-
+        # The page also sends bank_account; offset_accounts_for_amount never
+        # offers any bank or card account, so it is not needed to exclude one.
         try:
-            amount = Decimal(amount_raw)
-        except Exception:
+            amount = Decimal(request.GET.get("amount"))
+        except (TypeError, ArithmeticError):
             amount = None
-
-        excluded_ids = []
-        if bank_account_id:
-            try:
-                excluded_ids.append(int(bank_account_id))
-            except ValueError:
-                pass
-
-        if amount is not None:
-            if amount > 0:
-                qs = ChartOfAccount.objects.filter(
-                    type__in=[
-                        AccountType.INCOME,
-                        AccountType.LIABILITY,
-                        AccountType.EQUITY,
-                    ]
-                )
-            elif amount < 0:
-                qs = ChartOfAccount.objects.filter(
-                    type__in=[
-                        AccountType.EXPENSE,
-                        AccountType.LIABILITY,
-                        AccountType.EQUITY,
-                    ]
-                )
-
-            qs = qs.exclude(id__in=excluded_ids).order_by("type", "code")
+        qs = offset_accounts_for_amount(amount)
 
         html = render_to_string(
             "accounting/partials/offset_account_select.html",

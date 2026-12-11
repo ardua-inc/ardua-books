@@ -96,6 +96,7 @@ Expenses represent reimbursable or non-reimbursable costs.
 - If saved as billable without client, automatically set to non-billable
 - Receipts stored in date-organized directories (`receipts/%Y/%m/%d/`)
 - Only billable, UNBILLED expenses can be attached to invoices
+- An expense linked to a bank transaction is posted by that transaction's journal entry; saving the expense rebuilds the entry in the same database transaction (category → the debit's GL account; description). The entry keeps the transaction's date and amount, so an amount that no longer mirrors the transaction is refused (unmatch first)
 
 ### 2.5 Expense Categories
 
@@ -103,6 +104,7 @@ Expenses represent reimbursable or non-reimbursable costs.
 |-------|-------------|
 | name | Category name (unique) |
 | billable_by_default | Default billable flag for new expenses |
+| account | GL expense account; changing it rebuilds the journal entries of the category's posted expenses, and it cannot be cleared while any are posted |
 
 ### 2.6 Recurring Charges
 

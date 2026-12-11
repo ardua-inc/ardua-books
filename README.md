@@ -82,6 +82,32 @@ already exist are left alone).
 None of these can post to a bank or card account's GL account outside its
 register, so every register still equals its GL account.
 
+## Editing Expenses Linked to Bank Transactions (3.3.10)
+
+An expense linked to a bank or card transaction is posted by that
+transaction's journal entry. The entry now follows edits to the expense:
+
+| Edit to a linked expense | What happens to the transaction's JE |
+|---|---|
+| Category | Rebuilt in place: the debit (a credit, for a refund) moves to the new category's GL account, and the transaction's offset account follows |
+| Description | The entry's description follows |
+| Date | Nothing: the entry stays on the bank transaction's date (an expense may carry its receipt date) |
+| Amount | **Refused** with a form error. The amount must mirror the transaction's, because the bank statement is authoritative and the bank's GL account must equal its register. To change it, unmatch the transaction first |
+| Category with no GL account, or a *Paid from* account | Refused |
+
+The expense and its entry are saved in one database transaction, so an edit
+that the entry cannot follow saves nothing. Changing an expense category's GL
+account (admin) rebuilds the entry of every posted expense in that category,
+linked or funded, and a category whose expenses are posted cannot lose its GL
+account.
+
+Before 3.3.10 these edits left the entry unchanged. `check_expense_entries`
+(below) lists any entry left out of step; production had none on 2026-12-11.
+
+New bank transactions entered by hand are offered only non-bank accounts as
+their offset; money moving between two bank or card accounts is matched as a
+transfer.
+
 ## Tech Stack
 
 | Component | Technology |
@@ -353,6 +379,28 @@ production, match Wells Fargo txn 293 to Marriott txn 488 ("Payment Thank
 You-Mobile") as a transfer, and link Marriott txn 489 (Costco) to an expense.
 Steps 1–4 were applied to production on 2026-11-01 and the transfer was
 re-matched; step 5 was applied after 3.3.5 deployed, the same day (6 changes).
+
+#### Check Expense Entries (3.3.10)
+
+Read-only. Lists every expense whose journal entry no longer says what the
+expense and its bank transaction say it should, the drift that editing a
+linked expense left before 3.3.10.
+
+```bash
+python manage.py check_expense_entries
+```
+
+For each linked transaction it checks that the JE exists and belongs to the
+expense, that its lines are the ones linking would post (the transaction's
+amount, against the category's GL account), that it is dated on the
+transaction, that the expense amount mirrors the transaction, and that the
+transaction's offset is the category's account. Funded expenses are checked
+against their funding JE the same way. A stale description alone is listed
+separately, since it moves no balance. It fixes nothing; on PostgreSQL it runs
+in a `READ ONLY` transaction and works under the `books_readonly` login.
+
+Production, 2026-12-11: 973 linked transactions and 12 funded expenses
+checked, 0 out of step.
 
 #### Standard Django Commands
 

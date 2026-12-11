@@ -4,6 +4,11 @@ All notable changes to Ardua Books are recorded here. The canonical version
 number lives in `ardua_books/ardua_books/settings.py` (`VERSION`) and is
 surfaced by the `/about/` page.
 
+## [3.3.10] - 2026-12-11
+- Editing an expense linked to a bank transaction now keeps the transaction's journal entry in step, in the same database transaction: a category change moves the debit (or a refund's credit) to the new GL account, a description change follows, and a date change leaves the entry on the bank date. An amount that no longer mirrors the transaction is refused with a form error (the bank is authoritative; unmatch first). Changing a category's GL account rebuilds every posted expense in it; a category with posted expenses cannot lose its account. Linking now refuses an expense whose amount does not mirror the transaction, or one already linked to another transaction (the batch matcher only filtered its choices).
+- New read-only `check_expense_entries` command lists journal entries out of step with their expense. Production: 973 linked transactions and 12 funded expenses checked, 0 out of step.
+- Entering a bank transaction by hand no longer offers another bank's or card's GL account as the offset (form and the live offset filter), and the filter no longer errors on an amount of "NaN".
+
 ## [3.3.9] - 2026-12-11
 - CI now runs the full test suite (Python 3.11, Postgres 15) and `makemigrations --check` before building; a failing test stops the image push and the production deploy. Pull requests to `main` run the tests too, without building or deploying.
 - Viewer (read-only) users can no longer send mutating requests to the transaction rule list; all four rule views now carry the read-only guard, with tests.
