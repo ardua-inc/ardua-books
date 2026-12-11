@@ -1117,7 +1117,7 @@ class BatchMatchPaymentsView(LoginRequiredMixin, ReadOnlyUserMixin, FilterPersis
 # Transaction Rule CRUD
 # ============================================================
 
-class TransactionRuleListView(LoginRequiredMixin, ListView):
+class TransactionRuleListView(LoginRequiredMixin, ReadOnlyUserMixin, ListView):
     model = TransactionRule
     template_name = "accounting/transactionrule_list.html"
     context_object_name = "rules"
