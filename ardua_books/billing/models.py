@@ -100,6 +100,39 @@ class ExpenseCategory(TimeStampedModel):
     def __str__(self):
         return self.name
 
+    def _posted_expenses(self):
+        """This category's expenses that have a JE: funded, or linked to a bank transaction."""
+        return self.expense_set.filter(
+            models.Q(funding_account__isnull=False) | models.Q(bank_transactions__isnull=False)
+        ).distinct()
+
+    def clean(self):
+        super().clean()
+        if self.pk and self.account_id is None and self._posted_expenses().exists():
+            raise ValidationError({
+                "account": "Expenses in this category are posted to the ledger, so it needs a GL account."
+            })
+
+    def save(self, *args, **kwargs):
+        """
+        A category's GL account is the debit of every posted expense in it,
+        so changing the account rebuilds those JEs (funded and linked alike),
+        in the same transaction as the change.
+        """
+        from accounting.services.expenses import ExpenseLedgerService
+
+        is_new = self.pk is None
+        previous = (
+            None if is_new
+            else ExpenseCategory.objects.filter(pk=self.pk).values_list("account_id", flat=True).first()
+        )
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            if not is_new and previous != self.account_id:
+                for expense in self._posted_expenses().select_related("category__account", "funding_account"):
+                    ExpenseLedgerService.sync_funding_entry(expense)
+                    ExpenseLedgerService.sync_linked_entries(expense)
+
 
 class BillableStatus(models.TextChoices):
     UNBILLED = "UNBILLED", "Unbilled"
@@ -224,13 +257,23 @@ class Expense(TimeStampedModel):
         problem = ExpenseLedgerService.funding_problem(self)
         if problem:
             raise ValidationError({"funding_account": problem})
+        problem = ExpenseLedgerService.linked_problem(self)
+        if problem:
+            field, message = problem
+            raise ValidationError({field: message})
 
     def save(self, *args, **kwargs):
+        """
+        Save the expense and bring its JE(s) into step, in one transaction:
+        if the JE cannot follow (ValueError), the expense is not saved either.
+        """
         from accounting.services.expenses import ExpenseLedgerService
 
+        update_fields = kwargs.get("update_fields")
         with transaction.atomic():
             super().save(*args, **kwargs)
-            ExpenseLedgerService.sync_funding_entry(self, update_fields=kwargs.get("update_fields"))
+            ExpenseLedgerService.sync_funding_entry(self, update_fields=update_fields)
+            ExpenseLedgerService.sync_linked_entries(self, update_fields=update_fields)
 
 
 @receiver(pre_delete, sender=Expense)

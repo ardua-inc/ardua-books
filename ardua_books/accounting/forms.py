@@ -178,40 +178,17 @@ class BankTransactionForm(forms.Form):
         # Initially set queryset to empty; will be filtered later
         self.fields["offset_account"].queryset = ChartOfAccount.objects.none()
      
-    def filter_accounts(self, bank_account=None):
-        amount = self.cleaned_data.get("amount")
+    def filter_accounts(self):
+        """
+        Offer the accounts this transaction's amount may be posted against
+        (offset_accounts_for_amount): never a bank or card account, this one
+        or another.
+        """
+        from accounting.services.banking import offset_accounts_for_amount
 
-        qs = ChartOfAccount.objects.none()
-
-        if amount is None:
-            self.fields["offset_account"].queryset = qs
-            return
-
-        # Deposit
-        if amount > 0:
-            qs = ChartOfAccount.objects.filter(
-                type__in=[
-                    AccountType.INCOME,
-                    AccountType.LIABILITY,
-                    AccountType.EQUITY,
-                ]
-            )
-
-        # Withdrawal
-        else:
-            qs = ChartOfAccount.objects.filter(
-                type__in=[
-                    AccountType.EXPENSE,
-                    AccountType.LIABILITY,
-                    AccountType.EQUITY,
-                ]
-            )
-
-        # Exclude the bank account itself
-        if bank_account is not None:
-            qs = qs.exclude(id=bank_account.account.id)
-
-        self.fields["offset_account"].queryset = qs.order_by("type", "code")
+        self.fields["offset_account"].queryset = offset_accounts_for_amount(
+            self.cleaned_data.get("amount")
+        )
 
 class BankTransactionLinkExpenseForm(forms.Form):
     expense = forms.ModelChoiceField(

@@ -28,6 +28,23 @@ def non_bank_accounts():
     return ChartOfAccount.objects.filter(is_active=True, bank_account__isnull=True).order_by("type", "code")
 
 
+def offset_accounts_for_amount(amount):
+    """
+    Accounts a new bank transaction of amount may be posted against: a
+    deposit offsets income, liability or equity; a withdrawal expense,
+    liability or equity. Never a bank or card account (non_bank_accounts):
+    money moving between them is matched as a transfer. None, zero or a
+    non-finite amount offers nothing.
+    """
+    if amount is None or not Decimal(amount).is_finite() or amount == 0:
+        return ChartOfAccount.objects.none()
+    if amount > 0:
+        types = [AccountType.INCOME, AccountType.LIABILITY, AccountType.EQUITY]
+    else:
+        types = [AccountType.EXPENSE, AccountType.LIABILITY, AccountType.EQUITY]
+    return non_bank_accounts().filter(type__in=types)
+
+
 def is_bank_account(account):
     return BankAccount.objects.filter(account=account).exists()
 
@@ -503,8 +520,6 @@ class BankTransactionService:
 
         Also updates expense.payment_account to the bank account.
         """
-        from billing.models import Expense
-
         if txn.expense is not None:
             raise ValueError("Bank transaction is already linked to an expense.")
 
@@ -529,6 +544,15 @@ class BankTransactionService:
                 f"a refund (an expense of ${expense.amount})."
             )
 
+        if expense.amount != -txn.amount:
+            raise ValueError(
+                f"The expense (${expense.amount}) does not mirror the transaction "
+                f"(${txn.amount}); a linked expense's amount is the transaction's."
+            )
+
+        if expense.pk and expense.bank_transactions.exclude(pk=txn.pk).exists():
+            raise ValueError("This expense is already linked to another bank transaction.")
+
         expense_account = expense.category.account
         if not expense_account:
             raise ValueError(
@@ -543,25 +567,47 @@ class BankTransactionService:
         expense.payment_account = txn.bank_account
         expense.save(update_fields=["payment_account"])
 
-        # Create Journal Entry
+        txn.expense = expense
+        BankTransactionService.create_expense_entry(txn, expense)
+        return expense
+
+    @staticmethod
+    def linked_expense_description(expense):
+        return f"Expense: {expense.description or expense.category.name}"[:255]
+
+    @staticmethod
+    def create_expense_entry(txn, expense):
+        """
+        Post txn's JE as linked to expense (see link_expense) and point txn at
+        it, offset by the expense's category account.
+        """
+        from billing.models import Expense
+
+        expense_account = expense.category.account
         je = JournalEntry.objects.create(
             posted_at=txn.date,
-            description=f"Expense: {expense.description or expense.category.name}",
+            description=BankTransactionService.linked_expense_description(expense),
             source_content_type=ContentType.objects.get_for_model(Expense),
             source_object_id=expense.id,
         )
-
         BankTransactionService.create_lines(
             je, BankTransactionService.expense_entry_lines(txn, expense_account)
         )
-
-        # Link transaction to expense
-        txn.expense = expense
         txn.offset_account = expense_account
         txn.journal_entry = je
         txn.save(update_fields=["expense", "offset_account", "journal_entry"])
+        return je
 
-        return expense
+    @staticmethod
+    def check_expense_entry(je, expense):
+        """Raise unless je is the JE posted for expense."""
+        from billing.models import Expense
+
+        if not (
+            je.source_content_type_id == ContentType.objects.get_for_model(Expense).id
+            and je.source_object_id == expense.id
+        ):
+            raise ValueError(f"Journal entry {je.id} does not belong to expense {expense.id}.")
 
     # ----------------------------------------------------------------------
     # 6b. UNMATCH
@@ -578,8 +624,6 @@ class BankTransactionService:
         delete_expense also deletes the unlinked expense; an expense already
         on an invoice is refused. Payment links are not unmatched here.
         """
-        from billing.models import Expense
-
         offset = offset_account or gl_codes.gl_account(gl_codes.OWNER_EQUITY)
 
         if txn.payment_id:
@@ -595,11 +639,7 @@ class BankTransactionService:
                 )
             je = txn.journal_entry
             if je is not None:
-                if not (
-                    je.source_content_type_id == ContentType.objects.get_for_model(Expense).id
-                    and je.source_object_id == expense.id
-                ):
-                    raise ValueError(f"Journal entry {je.id} does not belong to expense {expense.id}.")
+                BankTransactionService.check_expense_entry(je, expense)
                 je.delete()
             txn.expense = None
             txn.journal_entry = None
