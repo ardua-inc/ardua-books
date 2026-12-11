@@ -72,6 +72,15 @@ jobs:
       - name: Run tests
         run: pytest
 
+  # THROWAWAY PROOF -- removed before merge. Same gating shape as `build`
+  # (needs: test, an if: with no status function), but enabled on PRs.
+  gate-probe:
+    needs: test
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "test passed, so a job gated like build ran"
+
   build:
     needs: test
     # Never build or push an image from a pull request.
