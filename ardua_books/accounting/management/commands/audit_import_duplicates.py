@@ -22,8 +22,8 @@ so a write would be refused by the database rather than merely not attempted.
 from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db import connection, transaction
 
+from accounting.management.readonly import read_only_transaction
 from accounting.models import BankAccount, BankImportProfile
 from accounting.services.importing import (
     decode_csv,
@@ -51,15 +51,8 @@ class Command(BaseCommand):
         except OSError as exc:
             raise CommandError(f"Cannot read {path}: {exc.strerror}")
 
-        with transaction.atomic():
-            if connection.vendor == "postgresql":
-                with connection.cursor() as cursor:
-                    cursor.execute("SET TRANSACTION READ ONLY")
-            try:
-                self._audit(options["bank_account_id"], path, data, options["all"])
-            finally:
-                # Belt and braces on databases without READ ONLY transactions.
-                transaction.set_rollback(True)
+        with read_only_transaction():
+            self._audit(options["bank_account_id"], path, data, options["all"])
 
     def _audit(self, account_id, path, data, list_all):
         try:
