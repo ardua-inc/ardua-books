@@ -1,0 +1,4 @@
+# Custom self-hosted runner labels, so actionlint accepts them.
+self-hosted-runner:
+  labels:
+    - ardua-books-deploy  # books-server (deploy.yml)

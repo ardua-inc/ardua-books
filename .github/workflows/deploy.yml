@@ -9,6 +9,15 @@ on:
     branches:
       - main
 
+# One run at a time per ref, queued rather than cancelled. On main this
+# serialises build -> deploy pairs, so two merges can neither deploy at once
+# (the 2026-12-12 outage) nor push `latest` out of order. GitHub keeps only
+# the newest pending run per group: with three quick merges the middle one is
+# skipped, which is fine because the newest image contains it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   # The test suite gates everything that touches production: `build` needs
   # `test`, and `deploy` needs `build`. A job whose `needs` failed is skipped
@@ -90,7 +99,7 @@ jobs:
 
       - name: Get commit timestamp
         id: commit_date
-        run: echo "date=$(git log -1 --format=%cI)" >> $GITHUB_OUTPUT
+        run: echo "date=$(git log -1 --format=%cI)" >> "$GITHUB_OUTPUT"
 
       - name: Build and push image
         uses: docker/build-push-action@v5
@@ -107,45 +116,53 @@ jobs:
             ghcr.io/ardua-inc/ardua-books:${{ github.sha }}
 
   deploy:
-      needs: build
-      # Redundant with build's guard (deploy is skipped whenever build is),
-      # kept so a later edit to build cannot expose the self-hosted runner and
-      # its secrets to pull_request runs.
-      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-      runs-on: [self-hosted]
+    needs: build
+    # Redundant with build's guard (deploy is skipped whenever build is),
+    # kept so a later edit to build cannot expose the self-hosted runner and
+    # its secrets to pull_request runs.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # books-server only. frink-runner is org-scoped with a superset of
+    # books-server's default labels, so plain [self-hosted] matched both and
+    # the 2026-12-12 deploys ran on both at once. `ardua-books-deploy` is a
+    # custom label on the repo runner books-server (Settings -> Actions ->
+    # Runners); a deploy that never starts means that label has gone.
+    runs-on: [self-hosted, ardua-books-deploy]
+    # Backstop: remote_deploy.sh bounds its own waits well inside this.
+    timeout-minutes: 20
 
-      steps:
-        - uses: actions/checkout@v4
+    steps:
+      - uses: actions/checkout@v4
 
-        - name: Setup SSH key
-          run: |
-            mkdir -p ~/.ssh
-            echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy_key
-            chmod 600 ~/.ssh/deploy_key
-            ssh-keyscan -H books.ardua.lan >> ~/.ssh/known_hosts
+      # Secrets reach the shell as environment variables and are written with
+      # the printf builtin, so none of them is ever in a process's argv.
+      - name: Setup SSH key
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H books.ardua.lan >> ~/.ssh/known_hosts
 
-        - name: Sync deploy files to server
-          run: |
-            scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
-              ardua_books/docker-compose.yml \
-              ardua_books/deploy/readonly_role.sql \
-              ${{ secrets.DEPLOY_USER }}@books.ardua.lan:/opt/ardua_books/
+      - name: Sync deploy files to server
+        env:
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
+            ardua_books/docker-compose.yml \
+            ardua_books/deploy/readonly_role.sql \
+            ardua_books/deploy/remote_deploy.sh \
+            "$DEPLOY_USER@books.ardua.lan:/opt/ardua_books/"
 
-        - name: Deploy on books
-          run: |
-            ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no ${{ secrets.DEPLOY_USER }}@books.ardua.lan '
-              cd /opt/ardua_books
-              echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-              docker compose pull web
-              docker compose up -d --force-recreate --remove-orphans
-              docker image prune -f
-              echo "Waiting for postgres..."
-              until docker compose exec -T db pg_isready; do sleep 1; done
-              docker compose exec -T web python manage.py migrate
-              docker compose exec -T web python manage.py collectstatic --noinput
-              # Re-apply the read-only reporting role after migrate, so tables a
-              # migration just added are granted -- or denied -- on this deploy.
-              # Kept last: the remote script has no `set -e`, so only the final
-              # command decides whether this step fails.
-              docker compose exec -T db sh -c "psql -X -q -v ON_ERROR_STOP=1 -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"" < readonly_role.sql
-            '
+      # The GHCR token travels on ssh's stdin; remote_deploy.sh hands it to
+      # `docker login --password-stdin`. See that script for the steps.
+      - name: Deploy on books
+        env:
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          GHCR_PAT: ${{ secrets.GHCR_PAT }}
+          REGISTRY_USER: ${{ github.actor }}
+        run: |
+          printf '%s\n' "$GHCR_PAT" | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
+            -o ServerAliveInterval=30 -o ServerAliveCountMax=4 \
+            "$DEPLOY_USER@books.ardua.lan" \
+            "bash /opt/ardua_books/remote_deploy.sh '$REGISTRY_USER'"

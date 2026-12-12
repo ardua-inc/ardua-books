@@ -4,6 +4,11 @@ All notable changes to Ardua Books are recorded here. The canonical version
 number lives in `ardua_books/ardua_books/settings.py` (`VERSION`) and is
 surfaced by the `/about/` page.
 
+## [3.3.14] - 2026-12-12
+- Deploys can no longer overlap (the cause of the 2026-12-12 outage, 13:15-15:45 UTC). The workflow queues runs with a `concurrency` group (`cancel-in-progress: false`), the deploy job runs only on books-server (new runner label `ardua-books-deploy`; `[self-hosted]` also matched frink-runner), and the remote steps hold a `flock` on books.
+- The remote deploy steps moved from inline ssh text into `ardua_books/deploy/remote_deploy.sh`, with tests. It runs under `set -euo pipefail` (a failed `migrate` used to be ignored), waits at most 120 s for Postgres, and on any failure prints the container state and `db` logs. The job has a 20-minute timeout.
+- The GHCR token is no longer on the ssh command line, where `ps` showed it. It goes over stdin to `docker login --password-stdin`. The deploy job's other secrets now arrive as environment variables.
+
 ## [3.3.13] - 2026-12-11
 - Invoice numbering is correct and atomic. A blank number follows the scheme of the latest numbered invoice: plain numbers keep their zero-padding (`00668` -> `00669`), year numbers keep their prefix (`2026-007` -> `2026-008`) and restart at `YYYY-001` in the issue date's new year. Computed by two one-row database queries instead of a Python scan of every invoice, and assigned in `Invoice.save()` under a Postgres advisory lock held to commit, so concurrent saves cannot collide. Production's plain numbers (663-678) continue at 679.
 - The new-invoice form shows the next number as a placeholder instead of pre-filling it, so two invoices started at once no longer submit the same number.

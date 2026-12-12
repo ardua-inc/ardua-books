@@ -160,7 +160,9 @@ ardua_books/
 │
 ├── media/                    # Runtime uploads (receipts)
 ├── deploy/
-│   └── nginx.conf
+│   ├── nginx.conf
+│   ├── readonly_role.sql     # Reporting role, re-applied on every deploy
+│   └── remote_deploy.sh      # Run on books by the CI deploy job
 │
 ├── docker_compose.yml
 ├── Dockerfile
@@ -675,6 +677,42 @@ matching production) on every pull request to `main` and every push to `main`:
 `test`, and `deploy` `needs` `build`, so a failing test or a missing migration
 means no image is pushed and nothing is deployed. Pull requests run the test
 job only; build and deploy run only on pushes to `main`.
+
+### Automated deploy (push to `main`)
+
+The `deploy` job runs on the self-hosted runner **books-server** only, selected
+by the custom label `ardua-books-deploy` (repo Settings -> Actions -> Runners).
+The org-scoped `frink-runner` also carries `self-hosted`, so a bare
+`[self-hosted]` would let either runner take the job. If a deploy sits queued
+and never starts, check that books-server is online and still has that label.
+
+The job copies `docker-compose.yml`, `deploy/readonly_role.sql` and
+`deploy/remote_deploy.sh` to `/opt/ardua_books` on books, then runs
+`remote_deploy.sh` over SSH. The script pulls `web`, recreates the stack, waits
+for Postgres, runs `migrate` and `collectstatic`, and re-applies the read-only
+role. Safeguards added after the 2026-12-12 outage (two merges 16 s apart
+deployed at once, from two runners, and both hung on `pg_isready` for 2 h 20 m):
+
+- **Queued, never concurrent.** The workflow has a `concurrency` group per ref
+  with `cancel-in-progress: false`, so on `main` each build-then-deploy waits
+  for the previous one. GitHub keeps only the newest pending run, so with
+  several quick merges an intermediate one may be skipped. That is harmless,
+  because the newest image contains it.
+- **A lock on books.** `remote_deploy.sh` takes `flock` on
+  `/opt/ardua_books/.deploy.lock` (waits 10 min, then fails), so a deploy
+  started any other way cannot overlap either.
+- **Bounded waits.** Postgres gets 120 s. After that the step fails, printing
+  the last 50 `db` log lines and `docker compose ps -a`. Any failed step
+  (`set -euo pipefail`) prints the container state and stops the deploy; a
+  failed `migrate` no longer goes unnoticed. The job has `timeout-minutes: 20`.
+- **No secrets on a command line.** Secrets reach the job as environment
+  variables. The GHCR token is sent on SSH's stdin and passed to
+  `docker login --password-stdin`, so it is never visible in `ps` on the runner
+  or on books.
+
+Tests: `ardua_books/tests/test_remote_deploy.py` runs the script against a fake
+`docker`. Lint the workflow with `actionlint`, which reads the custom runner
+label from `.github/actionlint.yaml`.
 
 To run the suite against Postgres locally, set `POSTGRES_DB`,
 `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST` and `POSTGRES_PORT`
