@@ -42,10 +42,11 @@ from decimal import Decimal
 
 from django.contrib.contenttypes.models import ContentType
 from django.core.management.base import BaseCommand, CommandError
-from django.db import connection, transaction
+from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 
+from accounting.management.readonly import read_only_transaction
 from accounting import gl_codes
 from accounting.models import (
     BankAccount,
@@ -435,15 +436,8 @@ class Command(BaseCommand):
         if apply and options["dry_run"]:
             raise CommandError("Choose --apply or --dry-run, not both.")
 
-        with transaction.atomic():
-            if not apply and connection.vendor == "postgresql":
-                with connection.cursor() as cursor:
-                    cursor.execute("SET TRANSACTION READ ONLY")
-            try:
-                self._run(apply)
-            finally:
-                if not apply:
-                    transaction.set_rollback(True)
+        with (transaction.atomic() if apply else read_only_transaction()):
+            self._run(apply)
 
     def _run(self, apply):
         out = self.stdout.write

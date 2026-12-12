@@ -4,6 +4,10 @@ All notable changes to Ardua Books are recorded here. The canonical version
 number lives in `ardua_books/ardua_books/settings.py` (`VERSION`) and is
 surfaced by the `/about/` page.
 
+## [3.3.15] - 2026-12-12
+- New read-only `release_check` command: prints the running version and commit, checks that every migration is applied, that no offset-account form offers a bank, card or inactive account, and that the next invoice number is unused and in the latest invoice's scheme; exits 1 on any failure. Each check runs in its own savepoint, so one database error cannot hide the others. It is the sanctioned way to verify books after a deploy (the exact ssh command is in the README).
+- The READ ONLY transaction shared by `audit_import_duplicates`, `check_expense_entries` and `repair_ledger_postings`' dry run is now one helper, `accounting.management.readonly.read_only_transaction`.
+
 ## [3.3.14] - 2026-12-12
 - Deploys can no longer overlap (the cause of the 2026-12-12 outage, 13:15-15:45 UTC). The workflow queues runs with a `concurrency` group (`cancel-in-progress: false`), the deploy job runs only on books-server (new runner label `ardua-books-deploy`; `[self-hosted]` also matched frink-runner), and the remote steps hold a `flock` on books.
 - The remote deploy steps moved from inline ssh text into `ardua_books/deploy/remote_deploy.sh`, with tests. It runs under `set -euo pipefail` (a failed `migrate` used to be ignored), waits at most 120 s for Postgres, and on any failure prints the container state and `db` logs. The job has a 20-minute timeout.

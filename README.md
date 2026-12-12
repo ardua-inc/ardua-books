@@ -404,6 +404,33 @@ in a `READ ONLY` transaction and works under the `books_readonly` login.
 Production, 2026-12-11: 973 linked transactions and 12 funded expenses
 checked, 0 out of step.
 
+#### Release Check (3.3.15)
+
+Read-only post-deploy check. Prints the running version and commit, then one
+`OK`/`FAIL` line per check, and exits 1 if any fails:
+
+- **migrations**: every migration on disk is applied (a deploy that died
+  before `migrate` would leave some out)
+- **offset accounts**: no form that picks an offset account (CSV import,
+  recategorize, bulk recategorize, unmatch) offers a bank or card GL account,
+  or an inactive one
+- **invoice number**: the number the next invoice would get is unused and in
+  the scheme of the latest numbered invoice (computed, never reserved)
+
+```bash
+python manage.py release_check
+```
+
+It takes no arguments and runs in a `READ ONLY` transaction, each check in its
+own savepoint so one failure cannot hide the others. On books it is run as
+this exact command, which is also the `Verify` line of the infrastructure
+repo's SERVICES.md entry and the one Claude Code allow rule for books; change
+all three together:
+
+```bash
+ssh -o BatchMode=yes jramsey@books.ardua.lan 'cd /opt/ardua_books && docker compose exec -T web python manage.py release_check'
+```
+
 #### Standard Django Commands
 
 ```bash

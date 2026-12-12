@@ -27,9 +27,9 @@ would be refused by the database rather than merely not attempted.
 from decimal import Decimal
 
 from django.core.management.base import BaseCommand
-from django.db import connection, transaction
 from django.utils import timezone
 
+from accounting.management.readonly import read_only_transaction
 from accounting.models import BankTransaction
 from accounting.services.banking import BankTransactionService
 from accounting.services.expenses import ExpenseLedgerService
@@ -118,15 +118,8 @@ class Command(BaseCommand):
     help = "Read-only: list expenses whose journal entries are out of step with the expense"
 
     def handle(self, *args, **options):
-        with transaction.atomic():
-            if connection.vendor == "postgresql":
-                with connection.cursor() as cursor:
-                    cursor.execute("SET TRANSACTION READ ONLY")
-            try:
-                self._check()
-            finally:
-                # Belt and braces on databases without READ ONLY transactions.
-                transaction.set_rollback(True)
+        with read_only_transaction():
+            self._check()
 
     def _check(self):
         rows = []  # (expense id, txn id or None, kind, detail)
