@@ -478,6 +478,64 @@ class TestOtherImportBehaviour:
         assert BankTransaction.objects.count() == 0
 
 
+# --- offset account: never a bank or card GL account (3.3.12) -----------------
+
+class TestOffsetAccountChoices:
+    """The offset of an import is never a bank or card GL account, the import's
+    own included: posting against one moves that GL balance away from its
+    register. Before 3.3.12 the form offered the whole chart."""
+
+    @pytest.fixture
+    def checking(self, db):
+        return BankAccountFactory(
+            type=BankAccountType.CHECKING, account=ChartOfAccountFactory(type=AccountType.ASSET)
+        )
+
+    def offered(self, client, account):
+        response = client.get(reverse("accounting:banktransaction_import", args=[account.pk]))
+        assert response.status_code == 200
+        return set(response.context["form"].fields["offset_account"].queryset)
+
+    def test_bank_and_card_accounts_are_not_offered(self, logged_in, amex, checking, offset_account):
+        offered = self.offered(logged_in, amex)
+
+        assert offset_account in offered
+        assert amex.account not in offered
+        assert checking.account not in offered
+
+    def test_inactive_accounts_are_not_offered(self, logged_in, amex):
+        retired = ChartOfAccountFactory(type=AccountType.EXPENSE, is_active=False)
+
+        assert retired not in self.offered(logged_in, amex)
+
+    def test_the_form_lists_the_help_text(self, logged_in, amex):
+        response = logged_in.get(reverse("accounting:banktransaction_import", args=[amex.pk]))
+
+        assert "Bank and card accounts are not listed" in response.content.decode()
+
+    @pytest.mark.parametrize("which", ["own card", "other bank", "inactive"])
+    def test_post_naming_a_refused_account_imports_nothing(self, logged_in, amex, checking, which):
+        refused = {
+            "own card": lambda: amex.account,
+            "other bank": lambda: checking.account,
+            "inactive": lambda: ChartOfAccountFactory(type=AccountType.EXPENSE, is_active=False),
+        }[which]()
+
+        response = upload(logged_in, amex, refused, amex_csv(COFFEE))
+
+        assert stayed_on_form(response)
+        assert response.context["form"].errors["offset_account"]
+        assert "Select a valid choice" in response.content.decode()
+        assert BankTransaction.objects.count() == 0
+        assert JournalEntry.objects.count() == 0
+
+    def test_post_naming_a_non_bank_account_still_imports(self, logged_in, amex, offset_account):
+        response = upload(logged_in, amex, offset_account, amex_csv(COFFEE))
+
+        assert landed_on_register(response, amex)
+        assert len(stored(amex)) == 1
+
+
 # --- audit_import_duplicates --------------------------------------------------
 
 def run_audit(*args):

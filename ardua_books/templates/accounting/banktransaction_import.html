@@ -9,11 +9,14 @@
   <div class="mb-3">
     <label>CSV File</label>
     {{ form.file }}
+    {% for error in form.file.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
   </div>
 
   <div class="mb-3">
     <label>Offset Account</label>
     {{ form.offset_account }}
+    <div class="form-text">{{ form.offset_account.help_text }}</div>
+    {% for error in form.offset_account.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
   </div>
 
   <button class="btn btn-primary">Import</button>

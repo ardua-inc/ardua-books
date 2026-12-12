@@ -285,14 +285,6 @@ class BankTransactionMatchTransferForm(forms.Form):
         return f"{obj.date} | {obj.bank_account.institution} | {obj.description} | ${abs(obj.amount)}"
 
 
-class CSVImportForm(forms.Form):
-    file = forms.FileField()
-    offset_account = forms.ModelChoiceField(
-        queryset=ChartOfAccount.objects.all(),
-        help_text="Choose the account that offsets these imported transactions.",
-    )
-
-
 class ExpenseMatchRowForm(forms.Form):
     """
     Form for a single row in the batch expense matching table.
@@ -425,6 +417,18 @@ def _offset_account_field(**kwargs):
         queryset=non_bank_accounts(),
         widget=forms.Select(attrs={"class": "form-select"}),
         **kwargs,
+    )
+
+
+class CSVImportForm(forms.Form):
+    """
+    Bank/card CSV upload. The offset is never a bank or card GL account
+    (non_bank_accounts): posting an import against another register's account
+    would move that account's GL balance away from its register.
+    """
+    file = forms.FileField()
+    offset_account = _offset_account_field(
+        help_text="Bank and card accounts are not listed: use Match Transfer for money between them.",
     )
 
 
