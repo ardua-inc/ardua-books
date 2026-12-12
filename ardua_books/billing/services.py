@@ -1,7 +1,5 @@
 # billing/services.py
 
-import datetime
-
 from .models import (
     Invoice,
     InvoiceLine,
@@ -14,36 +12,6 @@ from .models import (
 
 from django.core.exceptions import ValidationError
 
-
-def generate_next_invoice_number() -> str:
-    """
-    Simple invoice numbering: YYYY-XXX (001, 002, ...).
-
-    Looks at existing invoice numbers starting with the current year and
-    increments the numeric suffix. If nothing is found or the format is
-    unexpected, it starts at YYYY-001.
-    """
-    today = datetime.date.today()
-    year = today.year
-
-    last_invoice = (
-        Invoice.objects.filter(invoice_number__startswith=str(year))
-        .order_by("-invoice_number")
-        .first()
-    )
-
-    if not last_invoice:
-        return f"{year}-001"
-
-    try:
-        # Expect something like "2025-007"
-        _, seq_str = last_invoice.invoice_number.split("-", 1)
-        seq = int(seq_str)
-    except Exception:
-        # Fallback if the format is different
-        return f"{year}-001"
-
-    return f"{year}-{seq + 1:03d}"
 
 def attach_unbilled_items_to_invoice(invoice, time_ids, expense_ids):
     """

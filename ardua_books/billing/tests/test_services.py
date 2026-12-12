@@ -1,5 +1,6 @@
 """
-Tests for billing services: invoice number generation, item attachment/detachment.
+Tests for billing services: item attachment/detachment.
+Invoice numbering is tested in test_invoice_numbering.py.
 """
 import pytest
 from decimal import Decimal
@@ -15,7 +16,6 @@ from billing.models import (
     InvoiceStatus,
 )
 from billing.services import (
-    generate_next_invoice_number,
     attach_unbilled_items_to_invoice,
     detach_invoice_lines,
     mark_all_te_ex_unbilled_and_unlink,
@@ -29,92 +29,6 @@ from conftest import (
     ExpenseFactory,
     InvoiceFactory,
 )
-
-
-# =============================================================================
-# Invoice Number Generation Tests
-# =============================================================================
-
-class TestGenerateNextInvoiceNumber:
-    def test_first_invoice_of_year(self, db):
-        """Test first invoice number is YYYY-001."""
-        number = generate_next_invoice_number()
-        year = date.today().year
-        assert number == f"{year}-001"
-
-    def test_increments_sequence(self, db):
-        """Test that sequence increments correctly."""
-        client = ClientFactory()
-        year = date.today().year
-
-        # Create first invoice
-        Invoice.objects.create(
-            client=client,
-            invoice_number=f"{year}-001",
-            issue_date=date.today(),
-            due_date=date.today() + timedelta(days=30),
-            status=InvoiceStatus.ISSUED,
-        )
-
-        number = generate_next_invoice_number()
-        assert number == f"{year}-002"
-
-    def test_handles_gaps_in_sequence(self, db):
-        """Test that it finds the highest number even with gaps."""
-        client = ClientFactory()
-        year = date.today().year
-
-        # Create invoices with a gap
-        Invoice.objects.create(
-            client=client,
-            invoice_number=f"{year}-001",
-            issue_date=date.today(),
-            due_date=date.today() + timedelta(days=30),
-            status=InvoiceStatus.ISSUED,
-        )
-        Invoice.objects.create(
-            client=client,
-            invoice_number=f"{year}-005",
-            issue_date=date.today(),
-            due_date=date.today() + timedelta(days=30),
-            status=InvoiceStatus.ISSUED,
-        )
-
-        number = generate_next_invoice_number()
-        assert number == f"{year}-006"
-
-    def test_ignores_other_year_invoices(self, db):
-        """Test that invoices from other years don't affect numbering."""
-        client = ClientFactory()
-        year = date.today().year
-
-        # Create invoice from last year
-        Invoice.objects.create(
-            client=client,
-            invoice_number=f"{year - 1}-099",
-            issue_date=date.today(),
-            due_date=date.today() + timedelta(days=30),
-            status=InvoiceStatus.ISSUED,
-        )
-
-        number = generate_next_invoice_number()
-        assert number == f"{year}-001"
-
-    def test_handles_three_digit_sequence(self, db):
-        """Test proper formatting for numbers > 99."""
-        client = ClientFactory()
-        year = date.today().year
-
-        Invoice.objects.create(
-            client=client,
-            invoice_number=f"{year}-099",
-            issue_date=date.today(),
-            due_date=date.today() + timedelta(days=30),
-            status=InvoiceStatus.ISSUED,
-        )
-
-        number = generate_next_invoice_number()
-        assert number == f"{year}-100"
 
 
 # =============================================================================
