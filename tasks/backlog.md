@@ -18,3 +18,5 @@
 - [2026-11-01] Audit Wells Fargo (account 3) import; no export on homer (status: open)
 - [2026-06-11] Optional: serve HTTPS directly on :8000 (self-signed) for LAN access; LAN plain-HTTP is accepted risk today. When done, set SESSION/CSRF_COOKIE_SECURE and drop SecureCookiesOverHttpsMiddleware (README "Transport Security") (status: open)
 - [2026-12-11] Raise `DJANGO_SECURE_HSTS_SECONDS` (1 day in 3.3.11) once HSTS has run cleanly on books.ardua.com (status: open)
+- [2026-12-12] Rotate `GHCR_PAT` (Jim): the ardua-books repo secret was visible in `ps` on frink and books until 3.3.14, and was seen in a session transcript (status: open)
+- [2026-12-12] Replace `GHCR_PAT` with the job's `GITHUB_TOKEN` (`packages: read` for deploy, `packages: write` for build) once the ghcr.io/ardua-inc/ardua-books package grants this repo Actions access; unverified, because homer's gh lacks read:packages (status: open)
