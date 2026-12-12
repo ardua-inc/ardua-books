@@ -5,7 +5,6 @@
 - [2026-06-11] Detect/document duplicate or conflicting TransactionRules (TransactionRuleForm; tie-break by name) (status: open)
 - [2026-06-11] Add trailing newline to accounting/services/banking.py (forms.py already fixed) (status: open)
 - [2026-08-11] Remove vestigial `Invoice.sequence` field (migration + regenerate data_export/09_billing_Invoice.json) (status: open)
-- [2026-08-11] Invoice numbering fragile (`Invoice._generate_next_invoice_number`: drops zero-padding, breaks year prefix, O(n), race); also remove dead duplicate `generate_next_invoice_number()` in billing/services.py (status: open)
 - [2026-08-11] Split dev tooling into requirements-dev.txt (`-r requirements.txt`) (status: open)
 - [2026-11-01] Prod data (Jim): apply payment 9's $0.68 to invoice 670 (status: open)
 - [2026-11-01] Prod data (Jim): unmatch Prime Visa txn 2026-03-30 (-21.80, expense 560) to 2500 or 3000 (status: open)

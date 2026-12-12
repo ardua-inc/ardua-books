@@ -286,6 +286,11 @@ def _expense_pre_delete(sender, instance, **kwargs):
     ExpenseLedgerService.remove_from_ledger(instance)
 
 
+def _year_of(value):
+    """issue_date's year; the field default (timezone.now) is a datetime until saved."""
+    return value.year if value else None
+
+
 class InvoiceStatus(models.TextChoices):
     DRAFT = "DRAFT", "Draft"
     ISSUED = "ISSUED", "Issued"
@@ -293,37 +298,93 @@ class InvoiceStatus(models.TextChoices):
     VOID = "VOID", "Void"
 
 
+# Invoice numbering. A blank invoice_number is filled in on save with the next
+# number in the scheme of the most recently created numbered invoice:
+#   plain      "678"  -> "679"         (zero-padding kept: "00668" -> "00669")
+#   year-based "2026-007" -> "2026-008"; the first invoice issued in a new year
+#              restarts at "2027-001"   (suffix width kept, minimum 3)
+# Any other format ("INV-3", typed by hand) is left alone and ignored.
+# Production (2026-12-11) uses plain numbers 663-678, carried on from QuickBooks.
+PLAIN_INVOICE_NUMBER = r"^[0-9]{1,18}$"          # fits a bigint
+YEAR_INVOICE_NUMBER = r"^[0-9]{4}-[0-9]{1,18}$"
+
+# Key of the Postgres advisory lock that serialises number assignment. Any
+# constant works as long as nothing else in this database uses it.
+INVOICE_NUMBER_LOCK_KEY = 0x41524442  # "ARDB"
+
+
+def lock_invoice_numbering():
+    """
+    Hold the invoice-numbering lock until the current transaction ends, so two
+    invoices saved at once cannot both compute the same next number. Must be
+    called inside transaction.atomic(). SQLite (local dev only) has no advisory
+    locks; it serialises writers itself, and the unique constraint on
+    invoice_number remains the backstop everywhere.
+    """
+    from django.db import connection
+
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(%s)", [INVOICE_NUMBER_LOCK_KEY])
+
+
 class Invoice(TimeStampedModel):
     def save(self, *args, **kwargs):
         self.full_clean()
-        # Auto-numbering only if invoice_number is blank
-        if not self.invoice_number:
-            self.invoice_number = self._generate_next_invoice_number()
-        super().save(*args, **kwargs)
+        if self.invoice_number:
+            super().save(*args, **kwargs)
+            return
+        # Auto-number. The lock is held until the outermost transaction
+        # commits, which is after this row is inserted, so the next caller
+        # sees it.
+        with transaction.atomic():
+            lock_invoice_numbering()
+            self.invoice_number = self.next_invoice_number(year=_year_of(self.issue_date))
+            super().save(*args, **kwargs)
 
     @staticmethod
-    def _generate_next_invoice_number():
+    def next_invoice_number(year=None):
         """
-        Find the highest existing invoice number and increment by 1.
-        Handles various formats: "668", "00001", "2025-001", etc.
+        The number a new invoice issued in year would get now (see the scheme
+        above). Two queries, each answered by the database with one row; no
+        invoices are loaded into Python. Only save() reserves the number:
+        anywhere else, use it for display only.
         """
         import re
 
-        max_num = 0
-        for inv in Invoice.objects.only("invoice_number"):
-            # Extract all digits from the invoice number
-            digits = re.findall(r'\d+', inv.invoice_number)
-            if digits:
-                # Use the last group of digits (handles "2025-001" -> 1, "668" -> 668)
-                # But for plain numbers, use the whole thing
-                if inv.invoice_number.isdigit():
-                    num = int(inv.invoice_number)
-                else:
-                    # For formatted numbers like "2025-001", use just the sequence part
-                    num = int(digits[-1])
-                max_num = max(max_num, num)
+        from django.db.models import BigIntegerField, Q
+        from django.db.models.functions import Cast, Substr
 
-        return str(max_num + 1)
+        year = year or timezone.localdate().year
+        numbered = Invoice.objects.filter(
+            Q(invoice_number__regex=PLAIN_INVOICE_NUMBER)
+            | Q(invoice_number__regex=YEAR_INVOICE_NUMBER)
+        )
+        latest = numbered.order_by("-pk").values_list("invoice_number", flat=True).first()
+        if latest is None:
+            return "1"
+
+        if re.fullmatch(YEAR_INVOICE_NUMBER, latest):
+            prefix = f"{year}-"
+            width = max(3, len(latest.split("-", 1)[1]))
+            top = (
+                Invoice.objects.filter(invoice_number__regex=YEAR_INVOICE_NUMBER)
+                .filter(invoice_number__startswith=prefix)
+                .annotate(seq=Cast(Substr("invoice_number", len(prefix) + 1), BigIntegerField()))
+                .order_by("-seq")
+                .values_list("seq", flat=True)
+                .first()
+            ) or 0
+            return f"{prefix}{top + 1:0{width}d}"
+
+        top = (
+            Invoice.objects.filter(invoice_number__regex=PLAIN_INVOICE_NUMBER)
+            .annotate(num=Cast("invoice_number", BigIntegerField()))
+            .order_by("-num", "-pk")
+            .values_list("invoice_number", flat=True)
+            .first()
+        )
+        return f"{int(top) + 1:0{len(top)}d}"
 
     def clean(self):
         super().clean()

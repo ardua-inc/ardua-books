@@ -118,9 +118,13 @@ class InvoiceCreateForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields["invoice_number"].required = False
         self.fields["due_date"].required = False
-        # Pre-fill with next auto-generated number, but allow override
-        if not self.initial.get("invoice_number"):
-            self.initial["invoice_number"] = Invoice._generate_next_invoice_number()
+        # Show the next number but do not pre-fill it: a pre-filled value is
+        # submitted as a typed number, so two invoices started at once would
+        # collide. Left blank, the number is assigned under a lock on save.
+        self.fields["invoice_number"].widget.attrs["placeholder"] = (
+            f"{Invoice.next_invoice_number()} (assigned on save)"
+        )
+        self.fields["invoice_number"].help_text = "Leave blank to take the next number."
 
 class InvoiceUpdateForm(forms.ModelForm):
     class Meta:

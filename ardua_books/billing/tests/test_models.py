@@ -145,8 +145,8 @@ class TestExpense:
 # =============================================================================
 
 class TestInvoice:
-    # Numbering is derived from the highest existing invoice_number by
-    # Invoice._generate_next_invoice_number(). These tests previously asserted
+    # Numbering is assigned on save by Invoice.next_invoice_number(); the full
+    # scheme is tested in test_invoice_numbering.py. These tests previously asserted
     # on Invoice.sequence, which commit 108053e stopped assigning when it
     # replaced the sequence-based scheme; the field is now vestigial.
 

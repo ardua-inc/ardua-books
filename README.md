@@ -13,7 +13,7 @@ MIT License © 2026 Ardua, Inc.
 - **Time Entry Tracking** – Billable hours with consultant attribution and rate snapshots
 - **Expense Tracking** – Categorized expenses with receipt uploads (images/PDFs)
 - **Recurring Charges** – Define monthly, quarterly, or annual charges per client (e.g., hosting fees, retainers) that automatically appear as due when creating invoices
-- **Invoice Generation** – Auto-numbered invoices (YYYY-NNN format) with status workflow; attach time entries, expenses, and recurring charges
+- **Invoice Generation** – Auto-numbered invoices (continues the existing sequence, plain or YYYY-NNN; assigned atomically on save) with status workflow; attach time entries, expenses, and recurring charges
 - **PDF Generation** – Professional invoice PDFs with attached receipt pages
 
 ### Accounting

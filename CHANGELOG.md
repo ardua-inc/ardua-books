@@ -4,6 +4,11 @@ All notable changes to Ardua Books are recorded here. The canonical version
 number lives in `ardua_books/ardua_books/settings.py` (`VERSION`) and is
 surfaced by the `/about/` page.
 
+## [3.3.13] - 2026-12-11
+- Invoice numbering is correct and atomic. A blank number follows the scheme of the latest numbered invoice: plain numbers keep their zero-padding (`00668` -> `00669`), year numbers keep their prefix (`2026-007` -> `2026-008`) and restart at `YYYY-001` in the issue date's new year. Computed by two one-row database queries instead of a Python scan of every invoice, and assigned in `Invoice.save()` under a Postgres advisory lock held to commit, so concurrent saves cannot collide. Production's plain numbers (663-678) continue at 679.
+- The new-invoice form shows the next number as a placeholder instead of pre-filling it, so two invoices started at once no longer submit the same number.
+- Removed the unused duplicate `generate_next_invoice_number()` from `billing/services.py`.
+
 ## [3.3.12] - 2026-12-11
 - CSV import's offset account no longer offers bank or card GL accounts (the importing account's own included) or inactive accounts; it lists `non_bank_accounts()`, as the manual-entry form has since 3.3.10. A POST naming one is refused with a form error and imports nothing. The import form now shows field errors and the help text.
 

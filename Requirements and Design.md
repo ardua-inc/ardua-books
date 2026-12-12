@@ -147,8 +147,8 @@ Invoices aggregate billable time and expenses for a client.
 | Field | Description |
 |-------|-------------|
 | client | Associated client |
-| invoice_number | Auto-generated (YYYY-NNN format) |
-| sequence | Per-year sequence counter |
+| invoice_number | Auto-assigned on save when blank (see 7.3); may be typed |
+| sequence | Vestigial, always 0 (backlog: remove) |
 | issue_date | Date invoice was issued |
 | due_date | Payment due date |
 | status | DRAFT, ISSUED, PAID, or VOID |
@@ -159,7 +159,7 @@ Invoices aggregate billable time and expenses for a client.
 
 **Constraints:**
 - Only one DRAFT invoice per client at any time
-- Invoice number auto-generates with new sequence each year
+- A blank invoice number is assigned on save, following the scheme of the latest numbered invoice (7.3)
 - Due date defaults to issue_date + client.payment_terms_days
 - Cached totals recalculated when lines change
 
@@ -524,7 +524,7 @@ Client (1) ─────────────── (*) TimeEntry
 
 **billing/** – Operational billing and receivables
 - `models.py` – Client, Consultant, TimeEntry, Expense, Invoice, InvoiceLine, RecurringCharge, RecurringChargeOccurrence
-- `services.py` – Invoice number generation, item attachment/detachment, recurring charge billing
+- `services.py` – Item attachment/detachment, recurring charge billing (invoice numbering lives on the `Invoice` model)
 - `views.py` – CRUD views, PDF generation, mobile endpoints
 - `forms.py` – Django forms for data entry
 - `templatetags/` – Custom template filters
@@ -541,10 +541,11 @@ Client (1) ─────────────── (*) TimeEntry
 
 ### 7.3 Key Business Logic
 
-**Invoice Number Generation** (`billing/services.py`):
-- Format: YYYY-NNN (e.g., 2024-001)
-- Sequence resets each calendar year
-- Finds max sequence for current year, increments
+**Invoice Number Generation** (`Invoice.next_invoice_number`, `billing/models.py`):
+- Follows the most recently created numbered invoice. Plain numbers (production: 663-678, carried on from QuickBooks) take the highest plus one, keeping zero-padding (`00668` -> `00669`). Year numbers (`YYYY-NNN`) take the highest in the issue date's year plus one, and restart at `YYYY-001` in a new year.
+- Free-form numbers (`INV-3`) are ignored. Gaps are not filled; void invoices keep their number.
+- Computed by the database (two one-row queries), and assigned in `Invoice.save()` under a transaction-scoped Postgres advisory lock (`pg_advisory_xact_lock`), so two invoices saved at once never get the same number. The unique constraint on `invoice_number` is the backstop.
+- The create form shows the next number as a placeholder rather than pre-filling it: a pre-filled value would be submitted as a typed number and bypass the lock.
 
 **Item Attachment** (`billing/services.py`):
 - Creates InvoiceLine for each selected item
