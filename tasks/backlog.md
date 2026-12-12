@@ -18,5 +18,4 @@
 - [2026-11-01] Import (Jim): Chase Marriott 6330 (account 1) 10-31 YTD file (status: open)
 - [2026-11-01] Audit Wells Fargo (account 3) import; no export on homer (status: open)
 - [2026-06-11] Optional: serve HTTPS directly on :8000 (self-signed) for LAN access; LAN plain-HTTP is accepted risk today. When done, set SESSION/CSRF_COOKIE_SECURE and drop SecureCookiesOverHttpsMiddleware (README "Transport Security") (status: open)
-- [2026-12-11] `CSVImportForm.offset_account` offers every account, bank and card GL accounts included; restrict to `non_bank_accounts()` like the manual-entry form (status: open)
 - [2026-12-11] Raise `DJANGO_SECURE_HSTS_SECONDS` (1 day in 3.3.11) once HSTS has run cleanly on books.ardua.com (status: open)

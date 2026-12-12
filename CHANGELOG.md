@@ -4,6 +4,9 @@ All notable changes to Ardua Books are recorded here. The canonical version
 number lives in `ardua_books/ardua_books/settings.py` (`VERSION`) and is
 surfaced by the `/about/` page.
 
+## [3.3.12] - 2026-12-11
+- CSV import's offset account no longer offers bank or card GL accounts (the importing account's own included) or inactive accounts; it lists `non_bank_accounts()`, as the manual-entry form has since 3.3.10. A POST naming one is refused with a form error and imports nothing. The import form now shows field errors and the help text.
+
 ## [3.3.11] - 2026-12-11
 - Upgrade django-allauth 0.61.1 -> 65.23.1 (security fixes across two years of releases). The pre-64.1 `ACCOUNT_AUTHENTICATION_METHOD` line is gone; `ACCOUNT_EMAIL_REQUIRED` is replaced by its exact equivalent, `ACCOUNT_SIGNUP_FIELDS`. New allauth migrations account 0006-0009 run on deploy (production's `account_emailaddress` is empty and no user email has upper case, so they change no data). `allauth.exceptions` import moved to `allauth.core.exceptions`.
 - `ALLAUTH_TRUSTED_PROXY_COUNT = 1`, matching the single nginx hop, so allauth's rate limits key on the real client rather than the proxy.

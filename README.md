@@ -104,9 +104,9 @@ account.
 Before 3.3.10 these edits left the entry unchanged. `check_expense_entries`
 (below) lists any entry left out of step; production had none on 2026-12-11.
 
-New bank transactions entered by hand are offered only non-bank accounts as
-their offset; money moving between two bank or card accounts is matched as a
-transfer.
+New bank transactions entered by hand, and CSV imports (since 3.3.12), are
+offered only non-bank accounts as their offset; money moving between two bank
+or card accounts is matched as a transfer.
 
 ## Tech Stack
 
