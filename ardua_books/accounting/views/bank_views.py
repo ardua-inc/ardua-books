@@ -48,6 +48,7 @@ from accounting.services.importing import (
     plan_import,
 )
 from accounting.views.mixins import FilterPersistenceMixin, ReadOnlyUserMixin, readonly_user_check
+from accounting.report_period import period_context, resolve_report_period
 
 
 class BankAccountListView(LoginRequiredMixin, ListView):
@@ -847,30 +848,35 @@ class BatchMatchExpensesView(LoginRequiredMixin, ReadOnlyUserMixin, FilterPersis
                         errors.append(f"Transaction {txn_id} not found.")
                         continue
 
-                    # Skip if already matched
                     if txn.is_matched:
+                        errors.append(already_matched_message(txn))
                         continue
 
                     try:
-                        if expense_id:
-                            # Link to existing expense
-                            expense = Expense.objects.get(pk=expense_id)
-                            BankTransactionService.link_expense(txn=txn, expense=expense)
-                            matched_count += 1
-                        elif category:
-                            # Create new expense and link it
-                            expense = Expense.objects.create(
-                                client=None,
-                                category=category,
-                                expense_date=txn.date,
-                                amount=-txn.amount,  # mirrors the txn, as in banktransaction_link_expense
-                                description=txn.description,
-                                billable=False,
-                            )
-                            BankTransactionService.link_expense(txn=txn, expense=expense)
-                            created_count += 1
+                        # A savepoint per row: if linking fails, the expense
+                        # just created for it is rolled back too, not orphaned.
+                        with transaction.atomic():
+                            if expense_id:
+                                # Link to existing expense
+                                expense = Expense.objects.get(pk=expense_id)
+                                BankTransactionService.link_expense(txn=txn, expense=expense)
+                                matched_count += 1
+                            elif category:
+                                # Create new expense and link it
+                                expense = Expense.objects.create(
+                                    client=None,
+                                    category=category,
+                                    expense_date=txn.date,
+                                    amount=-txn.amount,  # mirrors the txn, as in banktransaction_link_expense
+                                    description=txn.description,
+                                    billable=False,
+                                )
+                                BankTransactionService.link_expense(txn=txn, expense=expense)
+                                created_count += 1
                     except Exception as e:
                         errors.append(f"Error processing transaction {txn_id}: {e}")
+        else:
+            errors.extend(formset_error_messages(formset))
 
         if matched_count or created_count:
             msg_parts = []
@@ -910,39 +916,9 @@ class BatchMatchPaymentsView(LoginRequiredMixin, ReadOnlyUserMixin, FilterPersis
         ctx = super().get_context_data(**kwargs)
 
         bank_account = get_object_or_404(BankAccount, pk=self.kwargs["pk"])
-        today = date.today()
 
-        # Get filter parameters
-        date_preset = self.request.GET.get("date_preset", "last90")
-        date_from = self.request.GET.get("date_from", "")
-        date_to = self.request.GET.get("date_to", "")
-
-        # Determine date range
-        if date_preset == "mtd":
-            from_date = today.replace(day=1)
-            to_date = today
-        elif date_preset == "ytd":
-            from_date = today.replace(month=1, day=1)
-            to_date = today
-        elif date_preset == "last_year":
-            from_date = date(today.year - 1, 1, 1)
-            to_date = date(today.year - 1, 12, 31)
-        elif date_preset == "last30":
-            from_date = today - timedelta(days=30)
-            to_date = today
-        elif date_preset == "last90":
-            from_date = today - timedelta(days=90)
-            to_date = today
-        elif date_preset == "all":
-            from_date = None
-            to_date = None
-        elif date_from or date_to:
-            from_date = date.fromisoformat(date_from) if date_from else None
-            to_date = date.fromisoformat(date_to) if date_to else None
-            date_preset = ""
-        else:
-            from_date = today - timedelta(days=90)
-            to_date = today
+        period = resolve_report_period(self.request.GET, default="last90")
+        from_date, to_date = period.from_date, period.to_date
 
         # Query unmatched deposits (amount > 0)
         tx_qs = BankTransaction.objects.filter(
@@ -1028,9 +1004,7 @@ class BatchMatchPaymentsView(LoginRequiredMixin, ReadOnlyUserMixin, FilterPersis
             "forms_with_data": forms_with_data,
             "page_obj": page_obj,
             "paginator": paginator,
-            "date_preset": date_preset,
-            "date_from": date_from if not date_preset else "",
-            "date_to": date_to if not date_preset else "",
+            **period_context(period),
             "per_page": page_size,
             "page_size_options": self.PAGE_SIZE_OPTIONS,
             "total_unmatched": paginator.count,
@@ -1065,8 +1039,8 @@ class BatchMatchPaymentsView(LoginRequiredMixin, ReadOnlyUserMixin, FilterPersis
                         errors.append(f"Transaction {txn_id} not found.")
                         continue
 
-                    # Skip if already matched
                     if txn.is_matched:
+                        errors.append(already_matched_message(txn))
                         continue
 
                     try:
@@ -1075,6 +1049,8 @@ class BatchMatchPaymentsView(LoginRequiredMixin, ReadOnlyUserMixin, FilterPersis
                         matched_count += 1
                     except Exception as e:
                         errors.append(f"Error processing transaction {txn_id}: {e}")
+        else:
+            errors.extend(formset_error_messages(formset))
 
         if matched_count:
             messages.success(request, f"Successfully linked {matched_count} payment(s).")
@@ -1085,6 +1061,27 @@ class BatchMatchPaymentsView(LoginRequiredMixin, ReadOnlyUserMixin, FilterPersis
 
         # Redirect back to the same page with filters preserved
         return redirect(request.get_full_path())
+
+
+def formset_error_messages(formset):
+    """
+    One message per row error in an invalid batch-matching formset.
+
+    The batch views used to redirect without a word when the formset was
+    invalid, so a rejected selection looked exactly like a match that worked.
+    """
+    texts = []
+    for i, form in enumerate(formset.forms, start=1):
+        for field, errors in form.errors.items():
+            for error in errors:
+                where = f"Row {i}" if field == "__all__" else f"Row {i} ({field})"
+                texts.append(f"{where}: {error}")
+    texts.extend(str(e) for e in formset.non_form_errors())
+    return texts or ["The matching form was invalid; nothing was linked."]
+
+
+def already_matched_message(txn):
+    return f"Transaction {txn.id} ({txn.date}, ${txn.amount}) is already matched; skipped."
 
 # ============================================================
 # Transaction Rule CRUD

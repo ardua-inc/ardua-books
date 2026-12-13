@@ -24,3 +24,5 @@
 - [2026-12-13] Trial balance with a period shows only that period's activity, so balance-sheet accounts are not balances; decide whether it should be "as of" the period end (cumulative), like a conventional trial balance (status: open)
 - [2026-12-13] Ledger has no year-end close: income and expense accounts carry 2025 activity in a cumulative trial balance; decide on closing entries to retained earnings (status: open)
 - [2026-12-13] Local venv has django-allauth 0.61.1 but requirements pin 65.23.1, so 6 auth tests fail locally (they pass in CI); reinstall requirements (status: open)
+- [2026-12-13] Suggest payment matches at import (same amount, open payment or unpaid invoice) instead of posting every deposit to Owner Equity (status: open)
+- [2026-12-13] Batch match views show only the first 5 errors; show a count of the rest (status: open)
