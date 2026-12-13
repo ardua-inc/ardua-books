@@ -69,6 +69,13 @@ already exist are left alone).
   checking or Wealthfront → 2500). To do several at once, search the register
   ("Description contains"), tick the rows and use *Recategorize selected*; the
   batch is all or none. *Mark as Owner Equity* remains as a shortcut.
+- **Batch matching.** *Match Payments* (deposits) and *Match Expenses* (charges)
+  on a bank account list the unmatched transactions with candidate payments or
+  expenses of the same amount. Rows left at "-- Select --" are ignored; every
+  row that cannot be linked (wrong amount, already matched, unknown record) is
+  reported by name, and each row commits or rolls back on its own. Matching is
+  always by hand: importing never links a deposit to a payment. To match one
+  transaction, use Register → Match → *Link to existing payment*.
 - **Unmatch.** A transaction linked to an expense, or matched as a transfer, has
   an *Unmatch* link in the register. The match's journal entry is deleted and the
   transaction (both, for a transfer) is posted against the account you choose

@@ -285,14 +285,57 @@ class BankTransactionMatchTransferForm(forms.Form):
         return f"{obj.date} | {obj.bank_account.institution} | {obj.description} | ${abs(obj.amount)}"
 
 
+class RecordSelectField(forms.IntegerField):
+    """
+    A dropdown that selects one record by id, for the batch matching rows.
+
+    Each row's options are built by the view only when the page is rendered.
+    On POST the formset is rebuilt without them, so a ChoiceField (used here
+    until 3.3.17) rejected every selection with "Select a valid choice" before
+    any clean_<field> could run: the formset was invalid and the batch pages
+    silently matched nothing. This field validates the id itself -- it must
+    name an existing record -- and leaves the business rules (amounts, already
+    matched) to the service the view calls.
+
+    ``choices`` is kept as a property so views can still set per-row options
+    for rendering.
+    """
+
+    widget = forms.Select
+
+    def __init__(self, *, model, **kwargs):
+        self.model = model
+        kwargs.setdefault("required", False)
+        super().__init__(**kwargs)
+        self.choices = [("", "-- Select --")]
+
+    @property
+    def choices(self):
+        return self.widget.choices
+
+    @choices.setter
+    def choices(self, value):
+        self.widget.choices = list(value)
+
+    def clean(self, value):
+        pk = super().clean(value)
+        if pk is None:
+            return None
+        if not self.model.objects.filter(pk=pk).exists():
+            raise forms.ValidationError(
+                f"Invalid {self.model._meta.verbose_name} selected (id {pk} does not exist)."
+            )
+        return pk
+
+
 class ExpenseMatchRowForm(forms.Form):
     """
     Form for a single row in the batch expense matching table.
     Each row corresponds to one unmatched withdrawal transaction.
     """
     transaction_id = forms.IntegerField(widget=forms.HiddenInput)
-    expense = forms.ChoiceField(
-        required=False,
+    expense = RecordSelectField(
+        model=Expense,
         widget=forms.Select(attrs={"class": "form-select form-select-sm"}),
     )
     category = forms.ModelChoiceField(
@@ -305,11 +348,8 @@ class ExpenseMatchRowForm(forms.Form):
         from billing.models import ExpenseCategory
         super().__init__(*args, **kwargs)
 
-        # Set expense choices dynamically (passed from view)
         if expense_choices:
             self.fields["expense"].choices = expense_choices
-        else:
-            self.fields["expense"].choices = [("", "-- Select --")]
 
         # Category choices for creating new expense
         self.fields["category"].queryset = (
@@ -318,25 +358,6 @@ class ExpenseMatchRowForm(forms.Form):
             .order_by("name")
         )
         self.fields["category"].empty_label = "-- Create New --"
-
-    def clean_expense(self):
-        """
-        Validate expense ID without requiring it to be in the choices list.
-        During POST, choices aren't populated, so we validate the ID directly.
-        """
-        from billing.models import Expense
-
-        expense_id = self.cleaned_data.get("expense")
-        if not expense_id:
-            return ""
-
-        # Verify the expense exists
-        try:
-            Expense.objects.get(pk=expense_id)
-        except (Expense.DoesNotExist, ValueError):
-            raise forms.ValidationError("Invalid expense selected.")
-
-        return expense_id
 
     def clean(self):
         cleaned_data = super().clean()
@@ -365,19 +386,16 @@ class PaymentMatchRowForm(forms.Form):
     Each row corresponds to one unmatched deposit transaction.
     """
     transaction_id = forms.IntegerField(widget=forms.HiddenInput)
-    payment = forms.ChoiceField(
-        required=False,
+    payment = RecordSelectField(
+        model=Payment,
         widget=forms.Select(attrs={"class": "form-select form-select-sm"}),
     )
 
     def __init__(self, *args, payment_choices=None, **kwargs):
         super().__init__(*args, **kwargs)
 
-        # Set payment choices dynamically (passed from view)
         if payment_choices:
             self.fields["payment"].choices = payment_choices
-        else:
-            self.fields["payment"].choices = [("", "-- Select --")]
 
 
 PaymentMatchFormSet = formset_factory(
