@@ -26,3 +26,6 @@
 - [2026-12-13] Local venv has django-allauth 0.61.1 but requirements pin 65.23.1, so 6 auth tests fail locally (they pass in CI); reinstall requirements (status: open)
 - [2026-12-13] Suggest payment matches at import (same amount, open payment or unpaid invoice) instead of posting every deposit to Owner Equity (status: open)
 - [2026-12-13] Batch match views show only the first 5 errors; show a count of the rest (status: open)
+- [2026-12-13] Run `repost_invoice_revenue --since 2026-01-01` on books after 3.3.18 deploys: dry run, Jim reviews, then --apply (status: next)
+- [2026-12-13] Prod data (Jim): match Prime Visa txn 1157 (2026-11-06, -33.61, keyboard/mouse, now Owner Equity) to expense 993 via Match Expenses; rebilled on invoice 678 but never booked as an expense (status: open)
+- [2026-12-13] Prod data (Jim): Claude AI rebills on invoices 673-678 ($366.03, expenses 410, 596-599, 769, 770, 991) have no ledger entry; confirm the full Claude charges are in 6030 so the rebilled share is not income with no cost (status: open)

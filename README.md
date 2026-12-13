@@ -28,7 +28,10 @@ MIT License © 2026 Ardua, Inc.
 
 ### Reporting
 - **Trial Balance** – Aggregated debits/credits with date filtering
-- **Income Statement** – Revenue, expenses, and net income with date filtering
+- **Income Statement** – Revenue, expenses, and net income with date filtering.
+  Invoice revenue is split by line type: consulting time on the client's revenue
+  account (set on the client; default 4000), hosting (recurring charges) on 4500,
+  rebilled expenses on 4900
 - **AR Aging** – Overdue invoice analysis by aging buckets with client filtering
 - **Client Balance Summary** – Outstanding balances by client with sortable columns
 - **Journal Entries** – Searchable journal with date filtering and pagination

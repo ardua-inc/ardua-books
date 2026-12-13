@@ -249,6 +249,9 @@ The system maintains a chart of accounts with five account types:
 | 1100 | Accounts Receivable | Asset |
 | 3000 | Owner Equity | Equity |
 | 4000 | Consulting Revenue | Income |
+| 4100 / 4200 | Consulting Revenue - <client> (a client's own revenue account, set on the client) | Income |
+| 4500 | Hosting Revenue | Income |
+| 4900 | Reimbursed Expenses | Income |
 
 ### 3.2 Journal Entries
 
@@ -277,17 +280,23 @@ Journal entries record all financial transactions:
 
 ### 3.3 Automatic Posting Rules
 
-**Invoice Issued (DRAFT → ISSUED):**
+**Invoice Issued (DRAFT → ISSUED)** — revenue is credited by line type (3.3.18):
 ```
-Dr Accounts Receivable (1100)    [invoice total]
-    Cr Consulting Revenue (4000) [invoice total]
+Dr Accounts Receivable (1100)          [invoice total]
+    Cr client's revenue account        [TIME, GENERAL and ADJUSTMENT lines]
+                                       (Client.revenue_account, else 4000)
+    Cr Hosting Revenue (4500)          [RECURRING lines]
+    Cr Reimbursed Expenses (4900)      [EXPENSE lines]
 ```
+Each account gets one line; an account whose lines net negative is debited.
+An invoice with no lines posts its total to the client's revenue account. An
+invoice whose lines do not add up to its total is refused and stays a draft.
+Before 3.3.18 the whole total went to 4000; `repost_invoice_revenue --since
+<date>` re-posts older invoices (dry run unless `--apply`).
 
-**Invoice Voided/Reverted (ISSUED → VOID/DRAFT):**
-```
-Dr Consulting Revenue (4000)     [invoice total]
-    Cr Accounts Receivable (1100) [invoice total]
-```
+**Invoice Voided/Reverted (ISSUED → VOID/DRAFT):** the entry that posted the
+invoice is reversed line for line (not recomputed), so an invoice posted under
+older rules is reversed on the accounts it was posted to.
 
 **Duplicate Prevention:**
 - System checks count of JournalEntries for document

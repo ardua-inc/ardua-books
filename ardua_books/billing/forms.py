@@ -48,6 +48,7 @@ class ClientForm(forms.ModelForm):
             "phone",
             "default_hourly_rate",
             "payment_terms_days",
+            "revenue_account",
             "is_active",
         ]
         widgets = {
