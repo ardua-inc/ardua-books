@@ -1,7 +1,6 @@
 """
 General Ledger / Journal Entry views.
 """
-from datetime import date, timedelta
 
 from django.contrib import messages
 from django.core.paginator import Paginator
@@ -12,6 +11,7 @@ from django.views.generic import ListView, DetailView, TemplateView
 
 from accounting.forms import ManualJournalEntryForm, ManualJournalLineFormSet, ReverseEntryForm
 from accounting.models import JournalEntry, JournalLine
+from accounting.report_period import JOURNAL_ENTRIES_DEFAULT, period_context, resolve_report_period
 from accounting.services.journal import JournalEntryService
 from accounting.views.mixins import FilterPersistenceMixin, ReadOnlyUserMixin
 
@@ -28,44 +28,10 @@ class JournalEntryListView(LoginRequiredMixin, FilterPersistenceMixin, TemplateV
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        today = date.today()
+        period = resolve_report_period(self.request.GET, default=JOURNAL_ENTRIES_DEFAULT)
+        from_date, to_date = period.from_date, period.to_date
 
-        # Get filter parameters
-        date_preset = self.request.GET.get("date_preset", "")
-        date_from = self.request.GET.get("date_from", "")
-        date_to = self.request.GET.get("date_to", "")
-
-        # Build queryset
         qs = JournalEntry.objects.order_by("-posted_at", "-id")
-
-        # Determine date range
-        if date_preset == "mtd":
-            from_date = today.replace(day=1)
-            to_date = today
-        elif date_preset == "ytd":
-            from_date = today.replace(month=1, day=1)
-            to_date = today
-        elif date_preset == "last_month":
-            first_of_month = today.replace(day=1)
-            last_month_end = first_of_month - timedelta(days=1)
-            from_date = last_month_end.replace(day=1)
-            to_date = last_month_end
-        elif date_preset == "last_year":
-            from_date = date(today.year - 1, 1, 1)
-            to_date = date(today.year - 1, 12, 31)
-        elif date_preset == "last30":
-            from_date = today - timedelta(days=30)
-            to_date = today
-        elif date_preset == "last90":
-            from_date = today - timedelta(days=90)
-            to_date = today
-        elif date_from or date_to:
-            from_date = date.fromisoformat(date_from) if date_from else None
-            to_date = date.fromisoformat(date_to) if date_to else None
-            date_preset = ""
-        else:
-            from_date = None
-            to_date = None
 
         # Apply date filters
         if from_date:
@@ -90,9 +56,7 @@ class JournalEntryListView(LoginRequiredMixin, FilterPersistenceMixin, TemplateV
             "entries": page_obj,
             "page_obj": page_obj,
             "paginator": paginator,
-            "date_preset": date_preset,
-            "date_from": date_from if not date_preset else "",
-            "date_to": date_to if not date_preset else "",
+            **period_context(period),
             "per_page": page_size,
             "page_size_options": self.PAGE_SIZE_OPTIONS,
         })

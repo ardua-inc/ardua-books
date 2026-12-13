@@ -381,7 +381,8 @@ CSV import with configurable mapping:
 - Lists all accounts with aggregated debit and credit totals
 - Computes net balance per account
 - Verifies total debits = total credits
-- Filterable by date range
+- Filterable by date range (default: all time)
+- Print, PDF and CSV exports use the period on screen and show it in their heading
 
 ### 4.2 Income Statement
 
@@ -389,7 +390,8 @@ CSV import with configurable mapping:
 - Computes total revenue
 - Computes total expenses
 - Calculates net income (revenue - expenses)
-- Filterable by date range
+- Filterable by date range (default: year to date)
+- Print, PDF and CSV exports use the period on screen and show it in their heading
 
 ### 4.3 AR Aging Report
 

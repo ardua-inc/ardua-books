@@ -38,6 +38,17 @@ All list views support:
 - Pagination with configurable page sizes
 - Auto-submit filters for quick navigation
 
+Date-filtered reports (trial balance, income statement, journal entries, bank
+reconciliation schedule) offer Print, PDF and CSV exports that cover, and are
+headed with, exactly the period shown on screen; the file name carries the
+period too (e.g. `income-statement-2026-01-01-to-2026-12-13.csv`). One
+resolver, `accounting/report_period.py`, turns the date filters into dates for
+both the screens and the exports, and holds each report's default period
+(trial balance and journal: all time; income statement: year to date; bank
+reconciliation: last year). The export links carry the resolved dates rather
+than the screen's query string, so an export cannot fall back to a different
+default.
+
 ### Mobile/PWA
 - **Mobile Entry Shell** – Quick time and expense entry at `/m/`
 - **Progressive Web App** – Installable on iOS/Android via "Add to Home Screen"

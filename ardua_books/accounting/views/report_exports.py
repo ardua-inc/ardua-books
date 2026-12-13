@@ -4,7 +4,7 @@ Provides print-ready HTML, PDF download, and CSV export for each report.
 """
 import csv
 import io
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 import weasyprint
@@ -18,48 +18,13 @@ from django.urls import reverse
 
 from accounting.models import ChartOfAccount, JournalLine, JournalEntry, AccountType, Payment, PaymentApplication, BankAccount, BankTransaction
 from billing.models import Client, Invoice
-
-
-def get_date_range(request):
-    """Parse date range from request parameters."""
-    today = date.today()
-    date_preset = request.GET.get("date_preset", "")
-    date_from_str = request.GET.get("date_from", "")
-    date_to_str = request.GET.get("date_to", "")
-
-    if date_preset == "mtd":
-        from_date = today.replace(day=1)
-        to_date = today
-    elif date_preset == "ytd":
-        from_date = today.replace(month=1, day=1)
-        to_date = today
-    elif date_preset == "last_month":
-        first_of_month = today.replace(day=1)
-        last_month_end = first_of_month - timedelta(days=1)
-        from_date = last_month_end.replace(day=1)
-        to_date = last_month_end
-    elif date_preset == "last_year":
-        from_date = date(today.year - 1, 1, 1)
-        to_date = date(today.year - 1, 12, 31)
-    elif date_from_str or date_to_str:
-        from_date = date.fromisoformat(date_from_str) if date_from_str else None
-        to_date = date.fromisoformat(date_to_str) if date_to_str else None
-    else:
-        from_date = None
-        to_date = None
-
-    return from_date, to_date
-
-
-def format_date_range(from_date, to_date):
-    """Format date range for display."""
-    if from_date and to_date:
-        return f"{from_date.strftime('%b %d, %Y')} - {to_date.strftime('%b %d, %Y')}"
-    elif from_date:
-        return f"From {from_date.strftime('%b %d, %Y')}"
-    elif to_date:
-        return f"Through {to_date.strftime('%b %d, %Y')}"
-    return "All Time"
+from accounting.report_period import (
+    BANK_RECONCILIATION_DEFAULT,
+    INCOME_STATEMENT_DEFAULT,
+    JOURNAL_ENTRIES_DEFAULT,
+    TRIAL_BALANCE_DEFAULT,
+    resolve_report_period,
+)
 
 
 def get_trial_balance_data(from_date, to_date):
@@ -269,13 +234,14 @@ def get_bank_reconciliation_data(from_date, to_date):
 @login_required
 def trial_balance_print(request):
     """Print-ready HTML view of trial balance."""
-    from_date, to_date = get_date_range(request)
+    period = resolve_report_period(request.GET, default=TRIAL_BALANCE_DEFAULT)
+    from_date, to_date = period.from_date, period.to_date
     data = get_trial_balance_data(from_date, to_date)
 
     return render(request, "accounting/exports/trial_balance_print.html", {
         "report_title": "Trial Balance",
-        "date_range": format_date_range(from_date, to_date),
-        "back_url": reverse("accounting:trial_balance") + "?" + request.GET.urlencode(),
+        "date_range": period.label,
+        "back_url": reverse("accounting:trial_balance") + "?" + period.export_query,
         **data,
     })
 
@@ -283,12 +249,13 @@ def trial_balance_print(request):
 @login_required
 def trial_balance_pdf(request):
     """Generate PDF of trial balance."""
-    from_date, to_date = get_date_range(request)
+    period = resolve_report_period(request.GET, default=TRIAL_BALANCE_DEFAULT)
+    from_date, to_date = period.from_date, period.to_date
     data = get_trial_balance_data(from_date, to_date)
 
     html = render_to_string("accounting/exports/trial_balance_print.html", {
         "report_title": "Trial Balance",
-        "date_range": format_date_range(from_date, to_date),
+        "date_range": period.label,
         "back_url": "",
         **data,
     }, request=request)
@@ -299,7 +266,7 @@ def trial_balance_pdf(request):
     ).write_pdf()
 
     response = HttpResponse(pdf, content_type="application/pdf")
-    filename = f"trial-balance-{date.today().isoformat()}.pdf"
+    filename = f"trial-balance-{period.filename_part}.pdf"
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
 
@@ -307,15 +274,16 @@ def trial_balance_pdf(request):
 @login_required
 def trial_balance_csv(request):
     """Export trial balance as CSV."""
-    from_date, to_date = get_date_range(request)
+    period = resolve_report_period(request.GET, default=TRIAL_BALANCE_DEFAULT)
+    from_date, to_date = period.from_date, period.to_date
     data = get_trial_balance_data(from_date, to_date)
 
     response = HttpResponse(content_type="text/csv")
-    filename = f"trial-balance-{date.today().isoformat()}.csv"
+    filename = f"trial-balance-{period.filename_part}.csv"
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
 
     writer = csv.writer(response)
-    writer.writerow(["Trial Balance", format_date_range(from_date, to_date)])
+    writer.writerow(["Trial Balance", period.label])
     writer.writerow([])
     writer.writerow(["Account Code", "Account Name", "Type", "Debit", "Credit", "Balance"])
 
@@ -342,13 +310,14 @@ def trial_balance_csv(request):
 @login_required
 def income_statement_print(request):
     """Print-ready HTML view of income statement."""
-    from_date, to_date = get_date_range(request)
+    period = resolve_report_period(request.GET, default=INCOME_STATEMENT_DEFAULT)
+    from_date, to_date = period.from_date, period.to_date
     data = get_income_statement_data(from_date, to_date)
 
     return render(request, "accounting/exports/income_statement_print.html", {
         "report_title": "Income Statement",
-        "date_range": format_date_range(from_date, to_date),
-        "back_url": reverse("accounting:income_statement") + "?" + request.GET.urlencode(),
+        "date_range": period.label,
+        "back_url": reverse("accounting:income_statement") + "?" + period.export_query,
         **data,
     })
 
@@ -356,12 +325,13 @@ def income_statement_print(request):
 @login_required
 def income_statement_pdf(request):
     """Generate PDF of income statement."""
-    from_date, to_date = get_date_range(request)
+    period = resolve_report_period(request.GET, default=INCOME_STATEMENT_DEFAULT)
+    from_date, to_date = period.from_date, period.to_date
     data = get_income_statement_data(from_date, to_date)
 
     html = render_to_string("accounting/exports/income_statement_print.html", {
         "report_title": "Income Statement",
-        "date_range": format_date_range(from_date, to_date),
+        "date_range": period.label,
         "back_url": "",
         **data,
     }, request=request)
@@ -372,7 +342,7 @@ def income_statement_pdf(request):
     ).write_pdf()
 
     response = HttpResponse(pdf, content_type="application/pdf")
-    filename = f"income-statement-{date.today().isoformat()}.pdf"
+    filename = f"income-statement-{period.filename_part}.pdf"
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
 
@@ -380,15 +350,16 @@ def income_statement_pdf(request):
 @login_required
 def income_statement_csv(request):
     """Export income statement as CSV."""
-    from_date, to_date = get_date_range(request)
+    period = resolve_report_period(request.GET, default=INCOME_STATEMENT_DEFAULT)
+    from_date, to_date = period.from_date, period.to_date
     data = get_income_statement_data(from_date, to_date)
 
     response = HttpResponse(content_type="text/csv")
-    filename = f"income-statement-{date.today().isoformat()}.csv"
+    filename = f"income-statement-{period.filename_part}.csv"
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
 
     writer = csv.writer(response)
-    writer.writerow(["Income Statement", format_date_range(from_date, to_date)])
+    writer.writerow(["Income Statement", period.label])
     writer.writerow([])
 
     writer.writerow(["REVENUE"])
@@ -484,13 +455,14 @@ def client_balance_csv(request):
 @login_required
 def journal_entries_print(request):
     """Print-ready HTML view of journal entries."""
-    from_date, to_date = get_date_range(request)
+    period = resolve_report_period(request.GET, default=JOURNAL_ENTRIES_DEFAULT)
+    from_date, to_date = period.from_date, period.to_date
     entries = get_journal_entries_data(from_date, to_date)
 
     return render(request, "accounting/exports/journal_entries_print.html", {
         "report_title": "Journal Entries",
-        "date_range": format_date_range(from_date, to_date),
-        "back_url": reverse("accounting:journal_list") + "?" + request.GET.urlencode(),
+        "date_range": period.label,
+        "back_url": reverse("accounting:journal_list") + "?" + period.export_query,
         "entries": entries,
     })
 
@@ -498,12 +470,13 @@ def journal_entries_print(request):
 @login_required
 def journal_entries_pdf(request):
     """Generate PDF of journal entries."""
-    from_date, to_date = get_date_range(request)
+    period = resolve_report_period(request.GET, default=JOURNAL_ENTRIES_DEFAULT)
+    from_date, to_date = period.from_date, period.to_date
     entries = get_journal_entries_data(from_date, to_date)
 
     html = render_to_string("accounting/exports/journal_entries_print.html", {
         "report_title": "Journal Entries",
-        "date_range": format_date_range(from_date, to_date),
+        "date_range": period.label,
         "back_url": "",
         "entries": entries,
     }, request=request)
@@ -514,7 +487,7 @@ def journal_entries_pdf(request):
     ).write_pdf()
 
     response = HttpResponse(pdf, content_type="application/pdf")
-    filename = f"journal-entries-{date.today().isoformat()}.pdf"
+    filename = f"journal-entries-{period.filename_part}.pdf"
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
 
@@ -522,15 +495,16 @@ def journal_entries_pdf(request):
 @login_required
 def journal_entries_csv(request):
     """Export journal entries as CSV."""
-    from_date, to_date = get_date_range(request)
+    period = resolve_report_period(request.GET, default=JOURNAL_ENTRIES_DEFAULT)
+    from_date, to_date = period.from_date, period.to_date
     entries = get_journal_entries_data(from_date, to_date)
 
     response = HttpResponse(content_type="text/csv")
-    filename = f"journal-entries-{date.today().isoformat()}.csv"
+    filename = f"journal-entries-{period.filename_part}.csv"
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
 
     writer = csv.writer(response)
-    writer.writerow(["Journal Entries", format_date_range(from_date, to_date)])
+    writer.writerow(["Journal Entries", period.label])
     writer.writerow([])
     writer.writerow(["Entry ID", "Date", "Description", "Account Code", "Account Name", "Debit", "Credit"])
 
@@ -566,47 +540,17 @@ def journal_entries_csv(request):
 # BANK RECONCILIATION SCHEDULE EXPORTS
 # ==============================================================================
 
-def get_bank_recon_date_range(request):
-    """Parse date range for bank reconciliation (defaults to last year)."""
-    today = date.today()
-    date_preset = request.GET.get("date_preset", "last_year")
-    date_from_str = request.GET.get("date_from", "")
-    date_to_str = request.GET.get("date_to", "")
-
-    if date_preset == "mtd":
-        from_date = today.replace(day=1)
-        to_date = today
-    elif date_preset == "ytd":
-        from_date = today.replace(month=1, day=1)
-        to_date = today
-    elif date_preset == "last_month":
-        first_of_month = today.replace(day=1)
-        last_month_end = first_of_month - timedelta(days=1)
-        from_date = last_month_end.replace(day=1)
-        to_date = last_month_end
-    elif date_preset == "last_year":
-        from_date = date(today.year - 1, 1, 1)
-        to_date = date(today.year - 1, 12, 31)
-    elif date_from_str or date_to_str:
-        from_date = date.fromisoformat(date_from_str) if date_from_str else None
-        to_date = date.fromisoformat(date_to_str) if date_to_str else None
-    else:
-        from_date = date(today.year - 1, 1, 1)
-        to_date = date(today.year - 1, 12, 31)
-
-    return from_date, to_date
-
-
 @login_required
 def bank_reconciliation_print(request):
     """Print-ready HTML view of bank reconciliation schedule."""
-    from_date, to_date = get_bank_recon_date_range(request)
+    period = resolve_report_period(request.GET, default=BANK_RECONCILIATION_DEFAULT)
+    from_date, to_date = period.from_date, period.to_date
     data = get_bank_reconciliation_data(from_date, to_date)
 
     return render(request, "accounting/exports/bank_reconciliation_print.html", {
         "report_title": "Bank Reconciliation Schedule",
-        "date_range": format_date_range(from_date, to_date),
-        "back_url": reverse("accounting:bank_reconciliation_schedule") + "?" + request.GET.urlencode(),
+        "date_range": period.label,
+        "back_url": reverse("accounting:bank_reconciliation_schedule") + "?" + period.export_query,
         "from_date": from_date,
         "to_date": to_date,
         **data,
@@ -616,12 +560,13 @@ def bank_reconciliation_print(request):
 @login_required
 def bank_reconciliation_pdf(request):
     """Generate PDF of bank reconciliation schedule."""
-    from_date, to_date = get_bank_recon_date_range(request)
+    period = resolve_report_period(request.GET, default=BANK_RECONCILIATION_DEFAULT)
+    from_date, to_date = period.from_date, period.to_date
     data = get_bank_reconciliation_data(from_date, to_date)
 
     html = render_to_string("accounting/exports/bank_reconciliation_print.html", {
         "report_title": "Bank Reconciliation Schedule",
-        "date_range": format_date_range(from_date, to_date),
+        "date_range": period.label,
         "back_url": "",
         "from_date": from_date,
         "to_date": to_date,
@@ -634,7 +579,7 @@ def bank_reconciliation_pdf(request):
     ).write_pdf()
 
     response = HttpResponse(pdf, content_type="application/pdf")
-    filename = f"bank-reconciliation-{date.today().isoformat()}.pdf"
+    filename = f"bank-reconciliation-{period.filename_part}.pdf"
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
 
@@ -642,15 +587,16 @@ def bank_reconciliation_pdf(request):
 @login_required
 def bank_reconciliation_csv(request):
     """Export bank reconciliation schedule as CSV."""
-    from_date, to_date = get_bank_recon_date_range(request)
+    period = resolve_report_period(request.GET, default=BANK_RECONCILIATION_DEFAULT)
+    from_date, to_date = period.from_date, period.to_date
     data = get_bank_reconciliation_data(from_date, to_date)
 
     response = HttpResponse(content_type="text/csv")
-    filename = f"bank-reconciliation-{date.today().isoformat()}.csv"
+    filename = f"bank-reconciliation-{period.filename_part}.csv"
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
 
     writer = csv.writer(response)
-    writer.writerow(["Bank Reconciliation Schedule", format_date_range(from_date, to_date)])
+    writer.writerow(["Bank Reconciliation Schedule", period.label])
     writer.writerow([])
 
     for acct_data in data["accounts_data"]:
