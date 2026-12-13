@@ -20,3 +20,7 @@
 - [2026-12-11] Raise `DJANGO_SECURE_HSTS_SECONDS` (1 day in 3.3.11) once HSTS has run cleanly on books.ardua.com (status: open)
 - [2026-12-12] Rotate `GHCR_PAT` (Jim): the ardua-books repo secret was visible in `ps` on frink and books until 3.3.14, and was seen in a session transcript (status: open)
 - [2026-12-12] Replace `GHCR_PAT` with the job's `GITHUB_TOKEN` (`packages: read` for deploy, `packages: write` for build) once the ghcr.io/ardua-inc/ardua-books package grants this repo Actions access; unverified, because homer's gh lacks read:packages (status: open)
+- [2026-12-13] Report screens and their exports compute the same figures twice (reports_views.py vs report_exports.get_*_data); have the screen views call the shared get_*_data functions (status: open)
+- [2026-12-13] Trial balance with a period shows only that period's activity, so balance-sheet accounts are not balances; decide whether it should be "as of" the period end (cumulative), like a conventional trial balance (status: open)
+- [2026-12-13] Ledger has no year-end close: income and expense accounts carry 2025 activity in a cumulative trial balance; decide on closing entries to retained earnings (status: open)
+- [2026-12-13] Local venv has django-allauth 0.61.1 but requirements pin 65.23.1, so 6 auth tests fail locally (they pass in CI); reinstall requirements (status: open)

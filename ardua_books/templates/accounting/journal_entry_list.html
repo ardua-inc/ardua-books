@@ -10,9 +10,9 @@
     </div>
     <div class="report-actions">
         <div class="btn-group">
-            <a href="{% url 'accounting:journal_entries_print' %}?{{ request.GET.urlencode }}" class="btn btn-outline-secondary btn-sm" target="_blank" title="Print Preview">Print</a>
-            <a href="{% url 'accounting:journal_entries_pdf' %}?{{ request.GET.urlencode }}" class="btn btn-outline-secondary btn-sm" title="Download PDF">PDF</a>
-            <a href="{% url 'accounting:journal_entries_csv' %}?{{ request.GET.urlencode }}" class="btn btn-outline-secondary btn-sm" title="Export to CSV">CSV</a>
+            <a href="{% url 'accounting:journal_entries_print' %}?{{ period.export_query }}" class="btn btn-outline-secondary btn-sm" target="_blank" title="Print Preview">Print</a>
+            <a href="{% url 'accounting:journal_entries_pdf' %}?{{ period.export_query }}" class="btn btn-outline-secondary btn-sm" title="Download PDF">PDF</a>
+            <a href="{% url 'accounting:journal_entries_csv' %}?{{ period.export_query }}" class="btn btn-outline-secondary btn-sm" title="Export to CSV">CSV</a>
         </div>
         {% if not is_viewer %}
         <a href="{% url 'accounting:journal_create' %}" class="btn btn-primary btn-sm">New Journal Entry</a>
@@ -26,7 +26,7 @@
         <div class="filter-group">
             <label for="date_preset">Posted Date</label>
             <select name="date_preset" id="date_preset" class="auto-submit">
-                <option value="" {% if not date_preset and not date_from %}selected{% endif %}>All time</option>
+                <option value="all" {% if date_preset == "all" %}selected{% endif %}>All time</option>
                 <option value="last30" {% if date_preset == "last30" %}selected{% endif %}>Last 30 days</option>
                 <option value="last90" {% if date_preset == "last90" %}selected{% endif %}>Last 90 days</option>
                 <option value="mtd" {% if date_preset == "mtd" %}selected{% endif %}>Month to date</option>

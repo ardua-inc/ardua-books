@@ -7,25 +7,13 @@
 <div class="report-header">
     <div class="report-title-section">
         <h1>Trial Balance</h1>
-        {% if from_date or to_date %}
-        <p class="report-date-range">
-            {% if from_date and to_date %}
-            {{ from_date|date:"M d, Y" }} - {{ to_date|date:"M d, Y" }}
-            {% elif from_date %}
-            From {{ from_date|date:"M d, Y" }}
-            {% elif to_date %}
-            Through {{ to_date|date:"M d, Y" }}
-            {% endif %}
-        </p>
-        {% else %}
-        <p class="report-date-range">All Time</p>
-        {% endif %}
+        <p class="report-date-range">{{ period.label }}</p>
     </div>
     <div class="report-actions">
         <div class="btn-group">
-            <a href="{% url 'accounting:trial_balance_print' %}?{{ request.GET.urlencode }}" class="btn btn-outline-secondary btn-sm" target="_blank" title="Print Preview">Print</a>
-            <a href="{% url 'accounting:trial_balance_pdf' %}?{{ request.GET.urlencode }}" class="btn btn-outline-secondary btn-sm" title="Download PDF">PDF</a>
-            <a href="{% url 'accounting:trial_balance_csv' %}?{{ request.GET.urlencode }}" class="btn btn-outline-secondary btn-sm" title="Export to CSV">CSV</a>
+            <a href="{% url 'accounting:trial_balance_print' %}?{{ period.export_query }}" class="btn btn-outline-secondary btn-sm" target="_blank" title="Print Preview">Print</a>
+            <a href="{% url 'accounting:trial_balance_pdf' %}?{{ period.export_query }}" class="btn btn-outline-secondary btn-sm" title="Download PDF">PDF</a>
+            <a href="{% url 'accounting:trial_balance_csv' %}?{{ period.export_query }}" class="btn btn-outline-secondary btn-sm" title="Export to CSV">CSV</a>
         </div>
         <a href="{% url 'accounting:home' %}" class="btn btn-secondary btn-sm">Back to Reports</a>
     </div>
@@ -36,7 +24,7 @@
         <div class="filter-group">
             <label for="date_preset">Date Range</label>
             <select name="date_preset" id="date_preset" class="auto-submit">
-                <option value="" {% if not date_preset and not date_from %}selected{% endif %}>All time</option>
+                <option value="all" {% if date_preset == "all" %}selected{% endif %}>All time</option>
                 <option value="mtd" {% if date_preset == "mtd" %}selected{% endif %}>Month to date</option>
                 <option value="last_month" {% if date_preset == "last_month" %}selected{% endif %}>Last month</option>
                 <option value="ytd" {% if date_preset == "ytd" %}selected{% endif %}>Year to date</option>

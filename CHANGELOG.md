@@ -4,6 +4,9 @@ All notable changes to Ardua Books are recorded here. The canonical version
 number lives in `ardua_books/ardua_books/settings.py` (`VERSION`) and is
 surfaced by the `/about/` page.
 
+## [3.3.16] - 2026-12-13
+- Report exports now use the period on screen. Print, PDF and CSV of the trial balance, income statement, journal entries and bank reconciliation schedule could come out headed "All Time" while the screen showed a period: the income statement opened with nothing chosen (the screen defaults to year to date, the exports defaulted to all time), the income statement with "Custom range" and no dates, and the journal list's "Last 30/90 days" (presets the exports did not know). One resolver, `accounting/report_period.py`, now parses the period for every screen and export with each report's default, and the export links carry the resolved dates. Export file names include the period instead of the download date. A malformed date in the URL is ignored instead of raising a server error. The journal list's "All time" option now sticks instead of being replaced by the remembered filter.
+
 ## [3.3.15] - 2026-12-12
 - New read-only `release_check` command: prints the running version and commit, checks that every migration is applied, that no offset-account form offers a bank, card or inactive account, and that the next invoice number is unused and in the latest invoice's scheme; exits 1 on any failure. Each check runs in its own savepoint, so one database error cannot hide the others. It is the sanctioned way to verify books after a deploy (the exact ssh command is in the README).
 - The READ ONLY transaction shared by `audit_import_duplicates`, `check_expense_entries` and `repair_ledger_postings`' dry run is now one helper, `accounting.management.readonly.read_only_transaction`.

@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from django.db.models import Sum, Case, When, F, DecimalField, Q
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -6,6 +6,13 @@ from django.views.generic import TemplateView
 
 from accounting.models import ChartOfAccount, JournalLine, AccountType, Payment, PaymentApplication, BankAccount, BankTransaction
 from billing.models import Client, Invoice
+from accounting.report_period import (
+    BANK_RECONCILIATION_DEFAULT,
+    INCOME_STATEMENT_DEFAULT,
+    TRIAL_BALANCE_DEFAULT,
+    period_context,
+    resolve_report_period,
+)
 
 class ReportsHomeView(LoginRequiredMixin, TemplateView):
     template_name = "accounting/reports_home.html"
@@ -15,35 +22,8 @@ class TrialBalanceView(LoginRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        today = date.today()
-
-        # Get date filter parameters
-        date_preset = self.request.GET.get("date_preset", "")
-        date_from = self.request.GET.get("date_from", "")
-        date_to = self.request.GET.get("date_to", "")
-
-        # Determine date range
-        if date_preset == "mtd":
-            from_date = today.replace(day=1)
-            to_date = today
-        elif date_preset == "ytd":
-            from_date = today.replace(month=1, day=1)
-            to_date = today
-        elif date_preset == "last_month":
-            first_of_month = today.replace(day=1)
-            last_month_end = first_of_month - timedelta(days=1)
-            from_date = last_month_end.replace(day=1)
-            to_date = last_month_end
-        elif date_preset == "last_year":
-            from_date = date(today.year - 1, 1, 1)
-            to_date = date(today.year - 1, 12, 31)
-        elif date_from or date_to:
-            from_date = date.fromisoformat(date_from) if date_from else None
-            to_date = date.fromisoformat(date_to) if date_to else None
-            date_preset = ""
-        else:
-            from_date = None
-            to_date = None
+        period = resolve_report_period(self.request.GET, default=TRIAL_BALANCE_DEFAULT)
+        from_date, to_date = period.from_date, period.to_date
 
         # Build date filter for journal lines
         date_filter = Q()
@@ -89,9 +69,7 @@ class TrialBalanceView(LoginRequiredMixin, TemplateView):
                 "accounts": accounts,
                 "total_debits": total_debits,
                 "total_credits": total_credits,
-                "date_preset": date_preset,
-                "date_from": date_from if not date_preset else "",
-                "date_to": date_to if not date_preset else "",
+                **period_context(period),
                 "from_date": from_date,
                 "to_date": to_date,
             }
@@ -103,39 +81,8 @@ class IncomeStatementView(LoginRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        today = date.today()
-
-        # Get date filter parameters - default to YTD
-        date_preset = self.request.GET.get("date_preset", "ytd")
-        date_from = self.request.GET.get("date_from", "")
-        date_to = self.request.GET.get("date_to", "")
-
-        # Determine date range
-        if date_preset == "mtd":
-            from_date = today.replace(day=1)
-            to_date = today
-        elif date_preset == "ytd":
-            from_date = today.replace(month=1, day=1)
-            to_date = today
-        elif date_preset == "last_month":
-            first_of_month = today.replace(day=1)
-            last_month_end = first_of_month - timedelta(days=1)
-            from_date = last_month_end.replace(day=1)
-            to_date = last_month_end
-        elif date_preset == "last_year":
-            from_date = date(today.year - 1, 1, 1)
-            to_date = date(today.year - 1, 12, 31)
-        elif date_preset == "all":
-            from_date = None
-            to_date = None
-        elif date_from or date_to:
-            from_date = date.fromisoformat(date_from) if date_from else None
-            to_date = date.fromisoformat(date_to) if date_to else None
-            date_preset = ""
-        else:
-            # Default to YTD
-            from_date = today.replace(month=1, day=1)
-            to_date = today
+        period = resolve_report_period(self.request.GET, default=INCOME_STATEMENT_DEFAULT)
+        from_date, to_date = period.from_date, period.to_date
 
         # Build date filter for journal lines
         date_filter = Q()
@@ -193,9 +140,7 @@ class IncomeStatementView(LoginRequiredMixin, TemplateView):
                 "revenue_total": revenue_total,
                 "expense_total": expense_total,
                 "net_income": net_income,
-                "date_preset": date_preset,
-                "date_from": date_from if not date_preset else "",
-                "date_to": date_to if not date_preset else "",
+                **period_context(period),
                 "from_date": from_date,
                 "to_date": to_date,
             }
@@ -417,36 +362,8 @@ class BankReconciliationScheduleView(LoginRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        today = date.today()
-
-        # Get date filter parameters - default to last year
-        date_preset = self.request.GET.get("date_preset", "last_year")
-        date_from = self.request.GET.get("date_from", "")
-        date_to = self.request.GET.get("date_to", "")
-
-        # Determine date range
-        if date_preset == "mtd":
-            from_date = today.replace(day=1)
-            to_date = today
-        elif date_preset == "ytd":
-            from_date = today.replace(month=1, day=1)
-            to_date = today
-        elif date_preset == "last_month":
-            first_of_month = today.replace(day=1)
-            last_month_end = first_of_month - timedelta(days=1)
-            from_date = last_month_end.replace(day=1)
-            to_date = last_month_end
-        elif date_preset == "last_year":
-            from_date = date(today.year - 1, 1, 1)
-            to_date = date(today.year - 1, 12, 31)
-        elif date_from or date_to:
-            from_date = date.fromisoformat(date_from) if date_from else None
-            to_date = date.fromisoformat(date_to) if date_to else None
-            date_preset = ""
-        else:
-            # Default to last year
-            from_date = date(today.year - 1, 1, 1)
-            to_date = date(today.year - 1, 12, 31)
+        period = resolve_report_period(self.request.GET, default=BANK_RECONCILIATION_DEFAULT)
+        from_date, to_date = period.from_date, period.to_date
 
         # Build report data for each bank account
         accounts_data = []
@@ -516,9 +433,7 @@ class BankReconciliationScheduleView(LoginRequiredMixin, TemplateView):
             "total_bank_assets": total_bank_assets,
             "total_credit_cards": total_credit_cards,
             "net_cash_position": net_cash_position,
-            "date_preset": date_preset,
-            "date_from": date_from if not date_preset else "",
-            "date_to": date_to if not date_preset else "",
+            **period_context(period),
             "from_date": from_date,
             "to_date": to_date,
         })
