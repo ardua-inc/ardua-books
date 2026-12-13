@@ -1,3 +1,23 @@
+# Revenue by invoice line type (3.3.18) — 2026-12-13
+
+Decisions (Jim, 2026-12-13): rebilled expenses to their own income account;
+hosting (RECURRING) to its own; TIME/GENERAL/ADJUSTMENT to the client's
+revenue account (Blue Boutique 4100, Republic Floor 4200, else 4000);
+re-post 2026 invoices only (672-678), dry run reviewed before --apply.
+
+- [x] gl_codes: HOSTING_REVENUE 4500, REIMBURSED_EXPENSES 4900; migration creates them (idempotent)
+- [x] Client.revenue_account (nullable FK, INCOME only); data migration links "Consulting Revenue - <client name>" where it exists; editable on the client form
+- [x] post_invoice: one credit line per revenue account, from the invoice lines; refuse if lines do not sum to the total
+- [x] reverse_invoice: reverse the current posting entry line by line (not a recomputed split)
+- [x] `repost_invoice_revenue --since 2026-01-01 [--apply]`: dry run by default; reversal + new posting on the original posting date; skips invoices already split correctly; one transaction
+- [x] tests: split, per-client account, reversal mirrors posting, repost dry run/apply/idempotent, AR untouched, net income unchanged
+- [x] docs, backlog, version 3.3.18, changelog; PR
+- [ ] after merge: dry run on prod, Jim reviews, then --apply (tracked in backlog)
+
+## Review
+- 24 new tests (accounting/tests/test_invoice_revenue_posting.py); full suite 1040 passed, 6 known allauth failures (local venv)
+- Deviations from the plan: 4500 and 4900 are created in migration billing 0008 (beside the client field), not accounting 0017; an invoice with no lines posts its total as consulting rather than being refused; the issue view now saves the status and the posting in one transaction, so a refused invoice stays a draft
+
 # Owner funding, recategorize, manual JEs, apply unapplied, unmatch (3.3.6)
 
 Spec: ~/.hermes/profiles/claude/cache/scratch/ardua-books-owner-funding-prompt.md (A-F)

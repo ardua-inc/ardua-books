@@ -365,12 +365,20 @@ class InvoiceChangeStatusView(ReadOnlyUserMixin, LoginRequiredMixin, View):
             messages.error(request, "Invalid status operation.")
             return redirect("billing:invoice_detail", pk=invoice.pk)
 
-        from accounting.services.posting import post_invoice, reverse_invoice
+        from accounting.services.posting import InvoicePostingError, post_invoice, reverse_invoice
 
         if action == "issue" and invoice.status == InvoiceStatus.DRAFT:
-            invoice.status = InvoiceStatus.ISSUED
-            invoice.save()
-            post_invoice(invoice, request.user)
+            # Status and posting together: an invoice that cannot be posted
+            # (its lines do not add up to its total) stays a draft.
+            try:
+                with transaction.atomic():
+                    invoice.status = InvoiceStatus.ISSUED
+                    invoice.save()
+                    post_invoice(invoice, request.user)
+            except InvoicePostingError as e:
+                invoice.refresh_from_db()
+                messages.error(request, f"Invoice not issued: {e}")
+                return redirect("billing:invoice_detail", pk=invoice.pk)
             messages.success(request, "Invoice issued.")
 
         elif action == "return_to_draft" and invoice.status == InvoiceStatus.ISSUED:

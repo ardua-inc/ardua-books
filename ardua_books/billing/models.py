@@ -60,6 +60,19 @@ class Client(TimeStampedModel):
 
     is_active = models.BooleanField(default=True)
 
+    # Where this client's consulting time (and general/adjustment lines) is
+    # credited when an invoice posts. Blank: 4000 Consulting Revenue.
+    # Hosting and rebilled expenses have their own accounts whatever the client.
+    revenue_account = models.ForeignKey(
+        "accounting.ChartOfAccount",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        limit_choices_to={"type": "INCOME"},
+        related_name="revenue_clients",
+        help_text="Consulting revenue account. Blank: 4000 Consulting Revenue.",
+    )
+
     def __str__(self):
         return self.name
 
