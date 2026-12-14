@@ -41,6 +41,7 @@ from accounting.services.banking import (
     BankTransactionService,
     offset_accounts_for_amount,
 )
+from accounting.period_lock import closed_through
 from accounting.services.importing import (
     CSVImportError,
     decode_csv,
@@ -371,7 +372,14 @@ class BankTransactionCSVImportView(LoginRequiredMixin, ReadOnlyUserMixin, View):
         BankAccount.objects.select_for_update().get(pk=account.pk)
 
         plan = plan_import(account, rows)
+        # Rows dated in a closed period are not imported: the period's books
+        # are final (accounting.period_lock). They are listed so a person can
+        # decide what to do with each; a later import lists them again.
+        closed = closed_through()
+        locked_rows = [row for row in plan.to_insert if closed and row.date <= closed]
         for row in plan.to_insert:
+            if row in locked_rows:
+                continue
             BankTransactionService.post_transaction(
                 bank_account=account,
                 date=row.date,
@@ -380,8 +388,16 @@ class BankTransactionCSVImportView(LoginRequiredMixin, ReadOnlyUserMixin, View):
                 offset_account=offset_account,
             )
 
-        imported_count = len(plan.to_insert)
+        imported_count = len(plan.to_insert) - len(locked_rows)
         skipped_count = plan.duplicate_count
+        if locked_rows:
+            listed = "; ".join(f"{r.date:%Y-%m-%d} {r.description} {r.amount}" for r in locked_rows[:10])
+            more = f" (and {len(locked_rows) - 10} more)" if len(locked_rows) > 10 else ""
+            messages.warning(
+                request,
+                f"Not imported: {len(locked_rows)} transaction(s) dated on or before "
+                f"{closed:%Y-%m-%d}, when the books are closed: {listed}{more}.",
+            )
         if skipped_count > 0:
             messages.success(
                 request,

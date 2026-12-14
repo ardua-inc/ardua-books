@@ -8,12 +8,16 @@
     <div class="report-title-section">
         <h1>Income Statement</h1>
         <p class="report-date-range">{{ period.label }}</p>
+        <p class="report-basis">{{ basis_label }}</p>
+        {% if basis == "cash" %}
+        <p class="text-muted small">Invoices issued on or after {{ cash_basis_start|date:"M j, Y" }} count as revenue when paid, split across revenue accounts as the invoice posted. Earlier invoices count when issued. Expenses are the same on both bases. Account links show the ledger (accrual) entries.</p>
+        {% endif %}
     </div>
     <div class="report-actions">
         <div class="btn-group">
-            <a href="{% url 'accounting:income_statement_print' %}?{{ period.export_query }}" class="btn btn-outline-secondary btn-sm" target="_blank" title="Print Preview">Print</a>
-            <a href="{% url 'accounting:income_statement_pdf' %}?{{ period.export_query }}" class="btn btn-outline-secondary btn-sm" title="Download PDF">PDF</a>
-            <a href="{% url 'accounting:income_statement_csv' %}?{{ period.export_query }}" class="btn btn-outline-secondary btn-sm" title="Export to CSV">CSV</a>
+            <a href="{% url 'accounting:income_statement_print' %}?{{ period.export_query }}&basis={{ basis }}" class="btn btn-outline-secondary btn-sm" target="_blank" title="Print Preview">Print</a>
+            <a href="{% url 'accounting:income_statement_pdf' %}?{{ period.export_query }}&basis={{ basis }}" class="btn btn-outline-secondary btn-sm" title="Download PDF">PDF</a>
+            <a href="{% url 'accounting:income_statement_csv' %}?{{ period.export_query }}&basis={{ basis }}" class="btn btn-outline-secondary btn-sm" title="Export to CSV">CSV</a>
         </div>
         <a href="{% url 'accounting:home' %}" class="btn btn-secondary btn-sm">Back to Reports</a>
     </div>
@@ -21,6 +25,13 @@
 
 <form method="get" class="report-filters card" id="filterForm">
     <div class="filter-row">
+        <div class="filter-group">
+            <label for="basis">Basis</label>
+            <select name="basis" id="basis" class="auto-submit">
+                <option value="accrual" {% if basis == "accrual" %}selected{% endif %}>Accrual</option>
+                <option value="cash" {% if basis == "cash" %}selected{% endif %}>Cash</option>
+            </select>
+        </div>
         <div class="filter-group">
             <label for="date_preset">Date Range</label>
             <select name="date_preset" id="date_preset" class="auto-submit">

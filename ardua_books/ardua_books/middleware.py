@@ -31,3 +31,34 @@ class SecureCookiesOverHttpsMiddleware:
             for morsel in response.cookies.values():
                 morsel["secure"] = True
         return response
+
+
+class LockedPeriodMiddleware:
+    """
+    A write refused because the books are closed (accounting.period_lock)
+    becomes an error message and a redirect back to the page the request
+    came from, not a 500. The refusal happens before anything is written for
+    the record concerned, and the services wrap their writes in transactions,
+    so nothing of the refused change is kept.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        return self.get_response(request)
+
+    def process_exception(self, request, exception):
+        from django.contrib import messages
+        from django.shortcuts import redirect
+        from django.utils.http import url_has_allowed_host_and_scheme
+
+        from accounting.period_lock import LockedPeriodError
+
+        if not isinstance(exception, LockedPeriodError):
+            return None
+        messages.error(request, str(exception))
+        back = request.META.get("HTTP_REFERER", "")
+        if not url_has_allowed_host_and_scheme(back, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+            back = "/"
+        return redirect(back)

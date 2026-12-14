@@ -5,3 +5,8 @@ class AccountingConfig(AppConfig):
     name = "accounting"
     verbose_name = "Accounting"
 
+    def ready(self):
+        # Refuse writes dated in a closed period (accounting.period_lock).
+        from accounting.period_lock import connect_signals
+
+        connect_signals()

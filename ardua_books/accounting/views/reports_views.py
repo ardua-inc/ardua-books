@@ -4,8 +4,9 @@ from django.db.models import Sum, Case, When, F, DecimalField, Q
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.views.generic import TemplateView
 
-from accounting.models import ChartOfAccount, JournalLine, AccountType, Payment, PaymentApplication, BankAccount, BankTransaction
+from accounting.models import ChartOfAccount, JournalLine, Payment, PaymentApplication, BankAccount, BankTransaction
 from billing.models import Client, Invoice
+from accounting.income_statement import income_statement_data, resolve_basis
 from accounting.report_period import (
     BANK_RECONCILIATION_DEFAULT,
     INCOME_STATEMENT_DEFAULT,
@@ -82,70 +83,14 @@ class IncomeStatementView(LoginRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         period = resolve_report_period(self.request.GET, default=INCOME_STATEMENT_DEFAULT)
-        from_date, to_date = period.from_date, period.to_date
-
-        # Build date filter for journal lines
-        date_filter = Q()
-        if from_date:
-            date_filter &= Q(journalline__entry__posted_at__date__gte=from_date)
-        if to_date:
-            date_filter &= Q(journalline__entry__posted_at__date__lte=to_date)
-
-        accounts = (
-            ChartOfAccount.objects.filter(
-                type__in=[AccountType.INCOME, AccountType.EXPENSE]
-            )
-            .annotate(
-                debit_sum=Sum(
-                    Case(
-                        When(date_filter & Q(journalline__debit__gt=0), then=F("journalline__debit")),
-                        default=0,
-                        output_field=DecimalField(),
-                    )
-                ),
-                credit_sum=Sum(
-                    Case(
-                        When(date_filter & Q(journalline__credit__gt=0), then=F("journalline__credit")),
-                        default=0,
-                        output_field=DecimalField(),
-                    )
-                ),
-            )
-            .order_by("type", "code")
-        )
-
-        # compute balances
-        # Revenue accounts have credit balances (credits > debits), so we negate to show positive
-        # Expense accounts have debit balances (debits > credits), shown as positive
-        for a in accounts:
-            raw_balance = (a.debit_sum or 0) - (a.credit_sum or 0)
-            if a.type == AccountType.INCOME:
-                a.balance = -raw_balance  # Flip sign for revenue (credit balances)
-            else:
-                a.balance = raw_balance   # Expenses already positive (debit balances)
-
-        # Separate revenue and expense accounts
-        revenue_accounts = [a for a in accounts if a.type == AccountType.INCOME]
-        expense_accounts = [a for a in accounts if a.type == AccountType.EXPENSE]
-
-        revenue_total = sum(a.balance for a in revenue_accounts)
-        expense_total = sum(a.balance for a in expense_accounts)
-
-        net_income = revenue_total - expense_total
-
         context.update(
             {
-                "revenue_accounts": revenue_accounts,
-                "expense_accounts": expense_accounts,
-                "revenue_total": revenue_total,
-                "expense_total": expense_total,
-                "net_income": net_income,
+                **income_statement_data(period.from_date, period.to_date, resolve_basis(self.request.GET)),
                 **period_context(period),
-                "from_date": from_date,
-                "to_date": to_date,
+                "from_date": period.from_date,
+                "to_date": period.to_date,
             }
         )
-
         return context
 
 class ClientBalanceSummaryView(LoginRequiredMixin, TemplateView):

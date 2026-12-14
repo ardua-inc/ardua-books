@@ -304,6 +304,25 @@ older rules is reversed on the accounts it was posted to.
 - Even count = currently reversed
 - Prevents duplicate postings
 
+### 3.3.1 Closed Periods
+
+- `PeriodLock` rows (append-only; newest in force) record `closed_through`, a
+  note, and a fingerprint of the closed period's per-account totals
+- Nothing dated on or before `closed_through` may be created, changed, moved in
+  or out, or deleted: `JournalEntry` (UTC date of `posted_at`), `JournalLine`
+  (its entry's date), `BankTransaction` (`date`)
+- Enforced twice: `pre_save`/`pre_delete` signals raise `LockedPeriodError`
+  (a `ValueError`, so views that already catch it show it on the form;
+  `LockedPeriodMiddleware` turns any other into a message and a redirect), and
+  on PostgreSQL the `period_lock_guard` trigger (migration accounting 0017)
+  refuses inserts, updates and deletes that bypass the ORM's signals
+- No override: unlock (`lock_books --unlock`), correct, lock again; each step is
+  a history row
+- CSV import skips rows dated in the closed period and lists them
+- `release_check` compares the closed period with the lock's fingerprint
+- Reviewed adjustments are posted with `post_journal_entry` from a JSON spec
+  that names the balances it was drafted against
+
 ### 3.4 Payment Management
 
 Payments record money received from clients:
@@ -400,6 +419,19 @@ CSV import with configurable mapping:
 - Computes total expenses
 - Calculates net income (revenue - expenses)
 - Filterable by date range (default: year to date)
+- Basis: accrual (default) or cash, chosen on screen and carried to the exports,
+  which name it (print and PDF heading, CSV second row, file name)
+- Cash basis (`accounting/income_statement.py`, one function for screen and
+  exports): journal lines from invoices issued on or after `CASH_BASIS_START`
+  (default 2026-01-01) are left out; instead each payment dated in the period
+  counts its applications to those invoices, split across revenue accounts in
+  proportion to the invoice's current posting (to the cent, the last account
+  taking the rounding). Applications to earlier invoices are not counted: those
+  invoices were reported when issued (the filed 2025 return). A payment's
+  unapplied remainder counts on the client's revenue account when received
+  (if on or after the start date) and, once applied, moves to the accounts of
+  the invoice it paid, still on the payment's date. No journal entries change;
+  the basis is a report setting
 - Print, PDF and CSV exports use the period on screen and show it in their heading
 
 ### 4.3 AR Aging Report

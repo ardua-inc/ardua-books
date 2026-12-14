@@ -91,6 +91,33 @@ class JournalLine(models.Model):
         return f"{self.account} DR {self.debit} CR {self.credit}"
 
 
+class PeriodLock(models.Model):
+    """
+    The books are closed through a date (3.3.19). Append-only: each lock or
+    unlock is a new row and the latest row is in force, so the history of
+    who closed what, and when, stays in the database.
+
+    While closed_through is set, no journal entry, journal line or bank
+    transaction dated on or before it can be created, changed or deleted
+    (accounting.period_lock in the app; a trigger in PostgreSQL). fingerprint
+    records the balances through closed_through when the lock was set, so
+    release_check can prove the closed period has not moved.
+    """
+    closed_through = models.DateField(null=True, blank=True)
+    fingerprint = models.CharField(max_length=64, blank=True)
+    balances = models.JSONField(default=dict, blank=True)
+    note = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-id"]
+
+    def __str__(self):
+        if self.closed_through is None:
+            return f"Unlocked ({self.created_at:%Y-%m-%d})"
+        return f"Closed through {self.closed_through} ({self.created_at:%Y-%m-%d})"
+
+
 # ============================================================
 # Payment Models
 # ============================================================

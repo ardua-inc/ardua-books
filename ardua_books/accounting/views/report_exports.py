@@ -16,8 +16,9 @@ from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.urls import reverse
 
-from accounting.models import ChartOfAccount, JournalLine, JournalEntry, AccountType, Payment, PaymentApplication, BankAccount, BankTransaction
+from accounting.models import ChartOfAccount, JournalLine, JournalEntry, Payment, PaymentApplication, BankAccount, BankTransaction
 from billing.models import Client, Invoice
+from accounting.income_statement import income_statement_data, resolve_basis
 from accounting.report_period import (
     BANK_RECONCILIATION_DEFAULT,
     INCOME_STATEMENT_DEFAULT,
@@ -68,60 +69,6 @@ def get_trial_balance_data(from_date, to_date):
         "accounts": list(accounts),
         "total_debits": total_debits,
         "total_credits": total_credits,
-    }
-
-
-def get_income_statement_data(from_date, to_date):
-    """Get income statement report data."""
-    date_filter = Q()
-    if from_date:
-        date_filter &= Q(journalline__entry__posted_at__date__gte=from_date)
-    if to_date:
-        date_filter &= Q(journalline__entry__posted_at__date__lte=to_date)
-
-    accounts = (
-        ChartOfAccount.objects.filter(
-            type__in=[AccountType.INCOME, AccountType.EXPENSE]
-        )
-        .annotate(
-            debit_sum=Sum(
-                Case(
-                    When(date_filter & Q(journalline__debit__gt=0), then=F("journalline__debit")),
-                    default=0,
-                    output_field=DecimalField(),
-                )
-            ),
-            credit_sum=Sum(
-                Case(
-                    When(date_filter & Q(journalline__credit__gt=0), then=F("journalline__credit")),
-                    default=0,
-                    output_field=DecimalField(),
-                )
-            ),
-        )
-        .order_by("type", "code")
-    )
-
-    for a in accounts:
-        raw_balance = (a.debit_sum or 0) - (a.credit_sum or 0)
-        if a.type == AccountType.INCOME:
-            a.balance = -raw_balance
-        else:
-            a.balance = raw_balance
-
-    revenue_accounts = [a for a in accounts if a.type == AccountType.INCOME]
-    expense_accounts = [a for a in accounts if a.type == AccountType.EXPENSE]
-
-    revenue_total = sum(a.balance for a in revenue_accounts)
-    expense_total = sum(a.balance for a in expense_accounts)
-    net_income = revenue_total - expense_total
-
-    return {
-        "revenue_accounts": revenue_accounts,
-        "expense_accounts": expense_accounts,
-        "revenue_total": revenue_total,
-        "expense_total": expense_total,
-        "net_income": net_income,
     }
 
 
@@ -307,17 +254,20 @@ def trial_balance_csv(request):
 # INCOME STATEMENT EXPORTS
 # ==============================================================================
 
+def basis_suffix(data):
+    return "-cash-basis" if data["basis"] == "cash" else ""
+
+
 @login_required
 def income_statement_print(request):
     """Print-ready HTML view of income statement."""
     period = resolve_report_period(request.GET, default=INCOME_STATEMENT_DEFAULT)
-    from_date, to_date = period.from_date, period.to_date
-    data = get_income_statement_data(from_date, to_date)
+    data = income_statement_data(period.from_date, period.to_date, resolve_basis(request.GET))
 
     return render(request, "accounting/exports/income_statement_print.html", {
         "report_title": "Income Statement",
         "date_range": period.label,
-        "back_url": reverse("accounting:income_statement") + "?" + period.export_query,
+        "back_url": reverse("accounting:income_statement") + "?" + period.export_query + f"&basis={data['basis']}",
         **data,
     })
 
@@ -326,8 +276,7 @@ def income_statement_print(request):
 def income_statement_pdf(request):
     """Generate PDF of income statement."""
     period = resolve_report_period(request.GET, default=INCOME_STATEMENT_DEFAULT)
-    from_date, to_date = period.from_date, period.to_date
-    data = get_income_statement_data(from_date, to_date)
+    data = income_statement_data(period.from_date, period.to_date, resolve_basis(request.GET))
 
     html = render_to_string("accounting/exports/income_statement_print.html", {
         "report_title": "Income Statement",
@@ -342,7 +291,7 @@ def income_statement_pdf(request):
     ).write_pdf()
 
     response = HttpResponse(pdf, content_type="application/pdf")
-    filename = f"income-statement-{period.filename_part}.pdf"
+    filename = f"income-statement-{period.filename_part}{basis_suffix(data)}.pdf"
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
 
@@ -351,15 +300,15 @@ def income_statement_pdf(request):
 def income_statement_csv(request):
     """Export income statement as CSV."""
     period = resolve_report_period(request.GET, default=INCOME_STATEMENT_DEFAULT)
-    from_date, to_date = period.from_date, period.to_date
-    data = get_income_statement_data(from_date, to_date)
+    data = income_statement_data(period.from_date, period.to_date, resolve_basis(request.GET))
 
     response = HttpResponse(content_type="text/csv")
-    filename = f"income-statement-{period.filename_part}.csv"
+    filename = f"income-statement-{period.filename_part}{basis_suffix(data)}.csv"
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
 
     writer = csv.writer(response)
     writer.writerow(["Income Statement", period.label])
+    writer.writerow(["Basis", data["basis_label"]])
     writer.writerow([])
 
     writer.writerow(["REVENUE"])

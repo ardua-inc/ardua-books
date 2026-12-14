@@ -1,3 +1,44 @@
+# Period lock, cash-basis income statement, 2025 return adjustment (3.3.19) — 2026-12-13
+
+Decisions (Jim, 2026-12-13): 2025 books to match the filed 1120-S (Option B: balance sheet to
+Schedule L and 2025 P&L lines to the return; differences to retained earnings); lock 2025;
+2026 revenue reported on a cash basis. Nothing posted to production without Jim's review.
+Decided (2026-12-13): the entry carries the "liabilities per return" line (2090).
+
+- [x] PeriodLock: append-only rows (closed_through or none, fingerprint, note, when); current = latest
+- [x] Enforce in the app: JournalEntry/JournalLine/BankTransaction create, edit (incl. moving a date
+      out of or into the period) and delete (incl. queryset.delete, via signals) refused with
+      LockedPeriodError; middleware turns it into a message, not a 500
+- [x] Enforce in Postgres: trigger on journalentry/journalline/banktransaction (catches update(), admin, SQL)
+- [x] CSV import: rows dated in the locked period are not imported; listed in a warning; rest imports
+- [x] `lock_books --through DATE | --unlock | --show` (records fingerprint of balances through the date)
+- [x] release_check: "locked period" check compares balances with the fingerprint
+- [x] Cash-basis income statement: `basis=cash` on screen, print, PDF, CSV; invoices issued on or after
+      CASH_BASIS_START (2026-01-01) count when paid, split like the invoice's posting; earlier invoices
+      stay accrual; unapplied remainder counts when received; expenses unchanged. One shared data function.
+- [x] `post_journal_entry FILE [--apply]`: JSON spec (accounts to create, lines, expected balances);
+      dry run by default; refuses stale balances, unbalanced lines, account mismatches
+- [x] Entry specs for Option B with and without 2090 (kept outside the public repo)
+- [x] Tests for all of the above; full suite; Postgres trigger tests run in CI
+- [x] Docs, backlog, version 3.3.19, changelog; PR
+- [ ] After merge (Jim's review first): entry dry run on books -> Jim -> --apply -> lock_books --through 2025-12-31 -> release_check
+
+Review (2026-12-13):
+- Tests: test_period_lock (30), test_cash_basis_income_statement (14), test_post_journal_entry (12).
+  Full suite on SQLite and on a local PostgreSQL 15: only the 6 known allauth/venv failures.
+  The trigger tests ran on PostgreSQL locally, not just in CI.
+- Fixes found by the tests: entry_date accepts a plain date (some posting code sets posted_at
+  from a transaction date); fingerprint sums quantized (SQLite and PostgreSQL scales differ);
+  trigger SQL executed with params=None (its RAISE uses %).
+- Rehearsal on a local restore of books' pre-repost backup with this branch: migrate,
+  repost_invoice_revenue, entry dry run (21 expected balances matched), --apply, a second
+  --apply refused, lock_books, release_check all OK. Afterwards the 12/31/25 balances equal
+  the return's balance sheet, 2025 expense lines equal the return's, and the trigger refused
+  an UPDATE. 2026 cash-basis revenue equals accrual today (every 2026 invoice is paid).
+- The repo is public: the specs (with return figures) and their generator are kept in
+  ~/ardua-books-adjustments on homer, not committed.
+  Rehearsal database and dumps deleted afterwards.
+
 # Revenue by invoice line type (3.3.18) — 2026-12-13
 
 Decisions (Jim, 2026-12-13): rebilled expenses to their own income account;
@@ -12,7 +53,7 @@ re-post 2026 invoices only (672-678), dry run reviewed before --apply.
 - [x] `repost_invoice_revenue --since 2026-01-01 [--apply]`: dry run by default; reversal + new posting on the original posting date; skips invoices already split correctly; one transaction
 - [x] tests: split, per-client account, reversal mirrors posting, repost dry run/apply/idempotent, AR untouched, net income unchanged
 - [x] docs, backlog, version 3.3.18, changelog; PR
-- [ ] after merge: dry run on prod, Jim reviews, then --apply (tracked in backlog)
+- [x] after merge: dry run on prod, Jim reviewed, --apply (2026-12-13, 12 entries)
 
 ## Review
 - 24 new tests (accounting/tests/test_invoice_revenue_posting.py); full suite 1040 passed, 6 known allauth failures (local venv)
