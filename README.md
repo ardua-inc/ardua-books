@@ -25,6 +25,7 @@ MIT License © 2026 Ardua, Inc.
 - **Recategorize & Unmatch** – Move an unmatched bank transaction to any account (one at a time, or tick several in the register), and undo an expense link or transfer match
 - **Owner-funded Expenses** – Expenses paid outside the business accounts post against a funding account such as 2500 Loan from Shareholder
 - **Manual Journal Entries** – Balanced adjustments and reclassifications, corrected by reversing
+- **Closing the Books** – `lock_books --through DATE` freezes everything dated on or before DATE (journal entries, lines, bank transactions); refused in the app and, on PostgreSQL, by a database trigger. CSV import skips locked rows and lists them
 
 ### Reporting
 - **Trial Balance** – Aggregated debits/credits with date filtering
@@ -32,6 +33,10 @@ MIT License © 2026 Ardua, Inc.
   Invoice revenue is split by line type: consulting time on the client's revenue
   account (set on the client; default 4000), hosting (recurring charges) on 4500,
   rebilled expenses on 4900
+  On an **accrual** (default) or **cash** basis: on the cash basis, invoices issued
+  on or after `CASH_BASIS_START` (default 2026-01-01) count as revenue when paid,
+  split across revenue accounts as the invoice posted; earlier invoices count when
+  issued, as filed. Expenses are the same on both bases
 - **AR Aging** – Overdue invoice analysis by aging buckets with client filtering
 - **Client Balance Summary** – Outstanding balances by client with sortable columns
 - **Journal Entries** – Searchable journal with date filtering and pagination
@@ -437,6 +442,8 @@ Read-only post-deploy check. Prints the running version and commit, then one
   or an inactive one
 - **invoice number**: the number the next invoice would get is unused and in
   the scheme of the latest numbered invoice (computed, never reserved)
+- **locked period**: if the books are closed, nothing dated in the closed
+  period has changed since the lock (fingerprint)
 
 ```bash
 python manage.py release_check
@@ -450,6 +457,44 @@ all three together:
 
 ```bash
 ssh -o BatchMode=yes jramsey@books.ardua.lan 'cd /opt/ardua_books && docker compose exec -T web python manage.py release_check'
+```
+
+#### Close the Books Through a Date (3.3.19)
+
+`lock_books` closes the books through a date. Afterwards nothing dated on or
+before it can be created, changed or deleted: journal entries (by the UTC
+date of `posted_at`), their lines, and bank transactions. The app refuses
+(a message in the browser, an error in commands), and on PostgreSQL a trigger
+also refuses `QuerySet.update()` and raw SQL. Corrections go in the open
+period (reverse, then re-post on a later date). CSV import skips rows dated in
+the closed period and lists them.
+
+```bash
+python manage.py lock_books --through 2025-12-31 --note "2025 closed"
+python manage.py lock_books --show
+python manage.py lock_books --unlock --note "reason"   # then lock again when done
+```
+
+Each lock records a fingerprint of the closed period (per-account totals, entry
+and bank-transaction counts); `release_check` reports `FAIL locked period` and
+names the accounts if it has changed. Moving the lock earlier needs
+`--allow-earlier`. Locks are kept as history; the newest is in force.
+
+#### Post a Reviewed Journal Entry (3.3.19)
+
+`post_journal_entry SPEC.json [--apply]` posts a manual entry drafted as a JSON
+file and reviewed before posting. Without `--apply` it prints the entry and
+writes nothing. The spec gives the date, description, lines, any accounts to
+create (refused if the code exists with another name or type), and `expect`:
+balances the entry was drafted against. If any has moved, nothing is posted.
+This repository is public, so specs that carry tax-return or other private
+figures are not committed: keep them outside the repository, copy the one to
+post into the web container, and post it from there.
+
+```bash
+docker compose cp entry.json web:/tmp/entry.json
+docker compose exec -T web python manage.py post_journal_entry /tmp/entry.json           # dry run
+docker compose exec -T web python manage.py post_journal_entry /tmp/entry.json --apply
 ```
 
 #### Standard Django Commands
@@ -511,6 +556,8 @@ POSTGRES_USER=ardua
 POSTGRES_PASSWORD=strong-password
 POSTGRES_HOST=db
 POSTGRES_PORT=5432
+
+CASH_BASIS_START=2026-01-01      # optional; first day of cash-basis revenue
 ```
 
 ### Deploy with Docker

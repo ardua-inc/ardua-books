@@ -124,10 +124,27 @@ def _first_line(exc):
     return f"{type(exc).__name__}: {lines[0]}" if lines else type(exc).__name__
 
 
+def check_locked_period():
+    """The closed period's balances equal the fingerprint taken when it was locked."""
+    from accounting.models import PeriodLock
+    from accounting.period_lock import differences, fingerprint, period_balances
+
+    lock = PeriodLock.objects.order_by("-id").first()
+    if lock is None or lock.closed_through is None:
+        return True, "books not locked"
+    now = period_balances(lock.closed_through)
+    if fingerprint(now) == lock.fingerprint:
+        return True, f"closed through {lock.closed_through}, unchanged since {lock.created_at:%Y-%m-%d}"
+    diffs = differences(lock.balances, now)
+    return False, f"closed through {lock.closed_through} but changed: " + "; ".join(diffs[:5]) + (
+        f" (+{len(diffs) - 5} more)" if len(diffs) > 5 else "")
+
+
 CHECKS = [
     ("migrations", check_migrations),
     ("offset accounts", check_offset_accounts),
     ("invoice number", check_invoice_number),
+    ("locked period", check_locked_period),
 ]
 
 

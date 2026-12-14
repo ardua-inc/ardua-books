@@ -55,7 +55,7 @@ DEBUG = _env_flag("DJANGO_DEBUG", False)
 # VERSION: Manually updated semantic version (update when releasing)
 # APP_VERSION: Git commit SHA (auto-set during Docker build)
 # APP_COMMIT_DATE: Git commit timestamp (auto-set during Docker build)
-VERSION = "3.3.18"
+VERSION = "3.3.19"
 APP_VERSION = os.getenv("APP_VERSION", "dev")
 APP_COMMIT_DATE = os.getenv("APP_COMMIT_DATE", "")
 
@@ -125,6 +125,8 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
+    # After messages: shows a closed-period refusal as a message (accounting.period_lock).
+    'ardua_books.middleware.LockedPeriodMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'allauth.account.middleware.AccountMiddleware',
 ]
@@ -204,6 +206,11 @@ AUTH_PASSWORD_VALIDATORS = [
 LANGUAGE_CODE = 'en-us'
 
 TIME_ZONE = 'UTC'
+
+# Cash-basis income statement (accounting.income_statement): invoices issued
+# on or after this date count as revenue when paid. Earlier invoices were
+# reported when issued (the 2025 return), so their later payments don't count again.
+CASH_BASIS_START = __import__("datetime").date.fromisoformat(os.getenv("CASH_BASIS_START", "2026-01-01"))
 
 USE_I18N = True
 

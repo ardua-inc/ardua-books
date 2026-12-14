@@ -2,6 +2,7 @@
 {% load formatting %}
 
 {% block report_content %}
+<p class="report-basis">{{ basis_label }}{% if basis == "cash" %}: invoices issued on or after {{ cash_basis_start|date:"M j, Y" }} count as revenue when paid; earlier invoices when issued{% endif %}</p>
 <table>
     <thead>
         <tr>
