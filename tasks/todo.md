@@ -3,7 +3,7 @@
 Decisions (Jim, 2026-12-13): 2025 books to match the filed 1120-S (Option B: balance sheet to
 Schedule L and 2025 P&L lines to the return; differences to retained earnings); lock 2025;
 2026 revenue reported on a cash basis. Nothing posted to production without Jim's review.
-Open: whether the entry carries the "liabilities per return" line (2090).
+Decided (2026-12-13): the entry carries the "liabilities per return" line (2090).
 
 - [x] PeriodLock: append-only rows (closed_through or none, fingerprint, note, when); current = latest
 - [x] Enforce in the app: JournalEntry/JournalLine/BankTransaction create, edit (incl. moving a date
